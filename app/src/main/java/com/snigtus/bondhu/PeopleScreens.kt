@@ -682,7 +682,7 @@ internal fun PeopleScreen(
                 PeopleTab.CONTACTS -> CircleContactsPanel(
                     language = language,
                     uid = uid,
-                    ageCohort = if (teenCircle || cohort == DostAgeCohort.TEEN) "teen" else "adult",
+                    ageCohort = if (teenCircle || cohort == "teen") "teen" else "adult",
                     store = store,
                     pendingInviteToken = pendingInviteToken,
                     onConsumedInviteToken = onConsumedInviteToken,
@@ -3459,7 +3459,7 @@ private fun newPublicProfile(
     contactPolicy = contactPolicy
 )
 
-private fun socialLabel(language: AppLanguage, english: String, bangla: String, hindi: String): String = when (language) {
+internal fun socialLabel(language: AppLanguage, english: String, bangla: String, hindi: String): String = when (language) {
     AppLanguage.ENGLISH -> english
     AppLanguage.BANGLA -> bangla
     AppLanguage.HINDI -> hindi

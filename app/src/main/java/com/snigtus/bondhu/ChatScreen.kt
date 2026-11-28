@@ -38,6 +38,8 @@ import com.snigtus.dost.ui.theme.DostTheme
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.*
 
+private const val TEEN_LONG_SESSION_REMINDER_MILLIS = 60 * 60 * 1_000L
+
 @Composable
 internal fun ChatScreen(
     friend: Friend, store: DostStore, onBack: () -> Unit, language: AppLanguage, chatLanguage: AppLanguage,
