@@ -120,10 +120,6 @@ internal class PremiumBillingManager(
             mutableState.value = mutableState.value.copy(message = "This subscription offer is unavailable.")
             return
         }
-        val productParams = BillingFlowParams.ProductDetailsParams.newBuilder()
-            .setProductDetails(product)
-            .apply { offerToken?.let(::setOfferToken) }
-            .build()
         scope.launch {
             try {
                 val oldShieldPurchase = if (productId in SHIELD_PRODUCT_IDS) {
@@ -134,6 +130,29 @@ internal class PremiumBillingManager(
                 } else {
                     null
                 }
+                val productParams = BillingFlowParams.ProductDetailsParams.newBuilder()
+                    .setProductDetails(product)
+                    .apply {
+                        offerToken?.let(::setOfferToken)
+                        oldShieldPurchase?.let { oldPurchase ->
+                            val oldProductId = oldPurchase.products.first {
+                                it in SHIELD_PRODUCT_IDS && it != productId
+                            }
+                            setSubscriptionProductReplacementParams(
+                                BillingFlowParams.ProductDetailsParams.SubscriptionProductReplacementParams.newBuilder()
+                                    .setOldProductId(oldProductId)
+                                    .setReplacementMode(
+                                        if (productId == SHIELD_BUSINESS_PRODUCT_ID) {
+                                            BillingFlowParams.ProductDetailsParams.SubscriptionProductReplacementParams.ReplacementMode.CHARGE_PRORATED_PRICE
+                                        } else {
+                                            BillingFlowParams.ProductDetailsParams.SubscriptionProductReplacementParams.ReplacementMode.DEFERRED
+                                        }
+                                    )
+                                    .build()
+                            )
+                        }
+                    }
+                    .build()
                 val params = BillingFlowParams.newBuilder()
                     .setProductDetailsParamsList(listOf(productParams))
                     .setObfuscatedAccountId(obfuscatedAccountId(uid))
@@ -142,13 +161,6 @@ internal class PremiumBillingManager(
                             setSubscriptionUpdateParams(
                                 BillingFlowParams.SubscriptionUpdateParams.newBuilder()
                                     .setOldPurchaseToken(oldPurchase.purchaseToken)
-                                    .setSubscriptionReplacementMode(
-                                        if (productId == SHIELD_BUSINESS_PRODUCT_ID) {
-                                            BillingFlowParams.SubscriptionUpdateParams.ReplacementMode.CHARGE_PRORATED_PRICE
-                                        } else {
-                                            BillingFlowParams.SubscriptionUpdateParams.ReplacementMode.DEFERRED
-                                        }
-                                    )
                                     .build()
                             )
                         }

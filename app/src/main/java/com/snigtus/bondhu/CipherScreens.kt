@@ -22,8 +22,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -398,7 +398,7 @@ internal fun CipherScreen(
                         }
                     ) {
                         if (busy) CircularProgressIndicator(Modifier.size(20.dp))
-                        else Icon(Icons.Filled.Send, contentDescription = cipherText(language, "Send"))
+                        else Icon(Icons.AutoMirrored.Filled.Send, contentDescription = cipherText(language, "Send"))
                     }
                 }
                 Text(cipherText(language, "Cipher notifications are generic and never include message content."))

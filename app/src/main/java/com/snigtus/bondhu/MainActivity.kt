@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -290,7 +291,7 @@ fun DostApp(
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
-            Unit
+            Log.w("DostApp", "Could not refresh the age cohort.")
         }
     }
 

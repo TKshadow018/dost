@@ -36,7 +36,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Close
@@ -44,7 +45,6 @@ import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
@@ -1945,7 +1945,7 @@ private fun PeopleSwipeDeck(
                 enabled = enabled && canUseContactAction,
                 modifier = Modifier.size(56.dp)
             ) {
-                Icon(Icons.Filled.Send, contentDescription = contactActionDescription, tint = MaterialTheme.colorScheme.primary)
+                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = contactActionDescription, tint = MaterialTheme.colorScheme.primary)
             }
         }
     }
@@ -1989,7 +1989,7 @@ private fun ConversationCard(
                     Text(if (conversation.unreadCount > 99) "99+" else conversation.unreadCount.toString())
                 }
             }
-            Icon(Icons.Filled.ArrowForward, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
         }
     }
 }
@@ -2647,7 +2647,7 @@ internal fun CircleGroupChatScreen(
                     enabled = draft.isNotBlank() && !busy
                 ) {
                     Icon(
-                        Icons.Filled.Send,
+                        Icons.AutoMirrored.Filled.Send,
                         contentDescription = socialLabel(language, "Send message", "বার্তা পাঠান", "संदेश भेजें")
                     )
                 }
@@ -3365,7 +3365,7 @@ internal fun PeopleChatScreen(
                         modifier = Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary)
                     ) {
                         if (busy) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                        else Icon(Icons.Filled.Send, contentDescription = socialLabel(language, "Send message", "বার্তা পাঠান", "संदेश भेजें"), tint = MaterialTheme.colorScheme.onPrimary)
+                        else Icon(Icons.AutoMirrored.Filled.Send, contentDescription = socialLabel(language, "Send message", "বার্তা পাঠান", "संदेश भेजें"), tint = MaterialTheme.colorScheme.onPrimary)
                     }
                 }
             }
