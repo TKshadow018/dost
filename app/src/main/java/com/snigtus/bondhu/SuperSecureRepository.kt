@@ -10,7 +10,7 @@ import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.Source
-import com.google.firebase.firestore.Timestamp
+import com.google.firebase.Timestamp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
@@ -351,7 +351,7 @@ internal class SuperSecureRepository(context: Context) {
                 } else {
                     onChange(snapshot.documents
                         .filter { it.getString("status") == ACTIVE }
-                        .map(DocumentSnapshot::toSecureMember)
+                        .map { it.toSecureMember() }
                         .sortedBy { it.displayName.lowercase() })
                 }
             }

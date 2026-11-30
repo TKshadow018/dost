@@ -9,7 +9,7 @@ import com.google.crypto.tink.proto.KeyData
 import com.google.crypto.tink.proto.KeyStatusType
 import com.google.crypto.tink.proto.Keyset
 import com.google.crypto.tink.proto.OutputPrefixType
-import com.google.protobuf.ByteString
+import com.google.crypto.tink.shaded.protobuf.ByteString
 import org.bouncycastle.crypto.digests.SHA256Digest
 import org.bouncycastle.crypto.generators.Argon2BytesGenerator
 import org.bouncycastle.crypto.generators.HKDFBytesGenerator
@@ -44,6 +44,7 @@ internal class WrongCipherPassphraseException : GeneralSecurityException("Wrong 
 internal object CipherCrypto {
     private val random = SecureRandom()
     private val base64 = Base64.getEncoder()
+    private val base64Decoder = Base64.getDecoder()
     private const val ARGON2_MEMORY_KIB = 262_144
     private const val ARGON2_ITERATIONS = 3
     private const val ARGON2_PARALLELISM = 1
@@ -84,7 +85,7 @@ internal object CipherCrypto {
 
     fun verifyKeyCheck(chatId: String, encodedCheck: String, key: ByteArray) {
         try {
-            val plaintext = aead(key).decrypt(base64.decode(encodedCheck), keyCheckAad(chatId))
+            val plaintext = aead(key).decrypt(base64Decoder.decode(encodedCheck), keyCheckAad(chatId))
             try {
                 if (!plaintext.contentEquals("dost-cipher-check-v1".toByteArray(StandardCharsets.UTF_8))) {
                     throw WrongCipherPassphraseException()
@@ -128,8 +129,8 @@ internal object CipherCrypto {
         key: ByteArray
     ): String {
         require(message.version == CIPHER_VERSION)
-        val nonce = base64.decode(message.nonce)
-        val ciphertext = base64.decode(message.ct)
+        val nonce = base64Decoder.decode(message.nonce)
+        val ciphertext = base64Decoder.decode(message.ct)
         require(nonce.size == NONCE_LENGTH && ciphertext.size in (TAG_LENGTH + 1)..2_016)
         val plaintext = aead(key).decrypt(
             nonce + ciphertext,
@@ -228,13 +229,15 @@ internal fun isValidCipherPassphrase(passphrase: String): Boolean {
 internal fun isValidCipherMessageText(text: String): Boolean =
     text.isNotBlank() && text.toByteArray(StandardCharsets.UTF_8).size <= 2_000
 
+private val cipherPassphraseRandom = SecureRandom()
+
 internal fun generatedCipherPassphrase(): String {
     val starts = listOf("b", "br", "ch", "d", "f", "g", "gr", "h", "j", "k", "kr", "l", "m", "n", "p", "pr")
     val vowels = listOf("a", "e", "i", "o", "u", "ai", "ou", "ea")
     val endings = listOf("b", "d", "f", "g", "k", "l", "m", "n")
     val words = linkedSetOf<String>()
     while (words.size < 6) {
-        val index = random.nextInt(8_192)
+        val index = cipherPassphraseRandom.nextInt(8_192)
         val prefix = starts[index / 512] + vowels[(index / 64) % 8]
         val suffix = vowels[(index / 8) % 8] + endings[index % 8]
         words += prefix + suffix

@@ -1,9 +1,11 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+
 package com.snigtus.dost
 
-import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.view.WindowManager
+import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -518,10 +520,10 @@ private fun CipherDisclosure(language: AppLanguage, onReadMore: (() -> Unit)? = 
     }
 }
 
-private fun Context.cipherActivity(): Activity? {
+private fun Context.cipherActivity(): ComponentActivity? {
     var current: Context? = this
     while (current != null) {
-        if (current is Activity) return current
+        if (current is ComponentActivity) return current
         val wrapper = current as? ContextWrapper ?: return null
         if (wrapper.baseContext === current) return null
         current = wrapper.baseContext

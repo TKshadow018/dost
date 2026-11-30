@@ -38,7 +38,7 @@ internal class AgeCohortClient {
                     throw IOException("The age-cohort service rejected the request (HTTP $status).")
                 }
                 val cohort = runCatching { JSONObject(response).optString("cohort") }.getOrNull()
-                if (cohort !in setOf("teen", "adult")) {
+                if (cohort == null || cohort !in setOf("teen", "adult")) {
                     throw IOException("The age-cohort service returned an invalid response.")
                 }
                 cohort
