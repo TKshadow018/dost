@@ -1887,10 +1887,13 @@ test("unverified Circle users can create, invite, and message only unverified gr
   await seedMutualCircleContacts("alice", "bob", "unverified");
   const alice = unverifiedUser("alice");
   const bob = unverifiedUser("bob");
+  const adultAlice = user("alice");
   const groupPath = "unverifiedCircleGroups/private";
   await assertSucceeds(setDoc(doc(alice, groupPath), circleGroup()));
   await assertFails(getDoc(doc(alice, "circleGroups/friends")));
-  await assertFails(getDoc(doc(user("alice"), groupPath)));
+  // After an 18+ check moves alice to "adult", she keeps read access to groups she already belongs to.
+  await assertSucceeds(getDoc(doc(adultAlice, groupPath)));
+  await assertFails(getDoc(doc(user("mallory"), groupPath)));
   await assertFails(setDoc(
     doc(user("mallory"), "unverifiedCircleGroups/verified-write"),
     circleGroup({ creatorUid: "mallory" }),
@@ -1936,7 +1939,27 @@ test("unverified Circle users can create, invite, and message only unverified gr
     createdAt: serverTimestamp(),
   });
   await assertSucceeds(send.commit());
-  await assertFails(getDoc(doc(user("alice"), `${groupPath}/messages/unverified-message`)));
+  // History stays readable across a cohort change, but posting needs the unverified cohort.
+  await assertSucceeds(getDoc(doc(adultAlice, `${groupPath}/messages/unverified-message`)));
+  await assertFails(getDoc(doc(user("mallory"), `${groupPath}/messages/unverified-message`)));
+  const adultSend = writeBatch(adultAlice);
+  adultSend.update(doc(adultAlice, groupPath), {
+    lastMessage: "Cross-cohort message",
+    lastMessageSenderUid: "alice",
+    lastMessageAt: serverTimestamp(),
+    lastMessageId: "cross-cohort-message",
+  });
+  adultSend.set(doc(adultAlice, `${groupPath}/messages/cross-cohort-message`), {
+    senderUid: "alice",
+    text: "Cross-cohort message",
+    createdAt: serverTimestamp(),
+  });
+  await assertFails(adultSend.commit());
+  const legacyGroups = await assertSucceeds(getDocs(query(
+    collection(adultAlice, "unverifiedCircleGroups"),
+    where("members", "array-contains", "alice"),
+  )));
+  assert.equal(legacyGroups.size, 1);
 });
 
 test("unverified Circle contacts can chat within their cohort but not access public People", async () => {
@@ -2277,7 +2300,12 @@ test("Cipher chat creation requires its server claim and default-off feature fla
     dostCipherUntil: Math.floor(Date.now() / 1000) - 3600,
   });
   await assertFails(setDoc(doc(expiredCipherClaim, "cipherChats/circle-chat"), chat));
-  await assertSucceeds(setDoc(doc(teenEntitled, "cipherChats/circle-chat"), chat));
+  // Cipher sits on adult-only People chats, so a teen claim is rejected even with entitlement.
+  await assertFails(setDoc(doc(teenEntitled, "cipherChats/circle-chat"), chat));
+  const adultEntitled = user("alice", {
+    dostCipherUntil: Math.floor(Date.now() / 1000) + 3600,
+  });
+  await assertSucceeds(setDoc(doc(adultEntitled, "cipherChats/circle-chat"), chat));
 });
 
 test("Cipher chats are restricted to source Circle members and ciphertext-only messages", async () => {
@@ -2292,13 +2320,14 @@ test("Cipher chats are restricted to source Circle members and ciphertext-only m
     senderUid: "bob",
     createdAt: serverTimestamp(),
   };
-  await assertSucceeds(
+  await assertFails(
     getDoc(doc(user("alice", {
       dostAgeCohort: "teen",
       dostAgeEligible: false,
       dostAgeEligibleUntil: 0,
     }), "cipherChats/circle-chat/messages/message-1")),
   );
+  await assertSucceeds(getDoc(doc(user("alice"), "cipherChats/circle-chat/messages/message-1")));
   await assertFails(getDoc(doc(user("mallory"), "cipherChats/circle-chat")));
   await assertSucceeds(
     setDoc(doc(user("bob"), "cipherChats/circle-chat/messages/message-1"), ciphertext),
@@ -2547,4 +2576,54 @@ test("blocking a Circle 1:1 contact denies the direct chat but still allows a sa
     priorityReview: true,
     createdAt: serverTimestamp(),
   }));
+});
+
+test("after a cohort change, existing Circle contacts and direct chats stay readable but read-only", async () => {
+  await seedMutualCircleContacts("alice", "bob", "unverified");
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const firestore = context.firestore();
+    await setDoc(doc(firestore, "circleDirectChats/alice_bob"), {
+      members: ["alice", "bob"],
+      createdBy: "alice",
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+      lastMessage: "hello",
+      lastMessageSenderUid: "bob",
+      lastMessageAt: serverTimestamp(),
+      lastMessageId: "m1",
+    });
+    await setDoc(doc(firestore, "circleDirectChats/alice_bob/messages/m1"), {
+      senderUid: "bob",
+      text: "hello",
+      createdAt: serverTimestamp(),
+    });
+  });
+  // alice passed the 18+ check: her token and Circle profile are now "adult", bob stays "unverified".
+  await seedCircleProfile("alice", "adult");
+  const adultAlice = user("alice");
+  await assertSucceeds(getDoc(doc(adultAlice, "circleContacts/alice/contacts/bob")));
+  await assertSucceeds(getDoc(doc(adultAlice, "circleDirectChats/alice_bob")));
+  await assertSucceeds(getDocs(collection(adultAlice, "circleDirectChats/alice_bob/messages")));
+  await assertFails(getDoc(doc(user("mallory"), "circleDirectChats/alice_bob")));
+
+  const send = writeBatch(adultAlice);
+  send.update(doc(adultAlice, "circleDirectChats/alice_bob"), {
+    lastMessage: "cross-cohort",
+    lastMessageSenderUid: "alice",
+    lastMessageAt: serverTimestamp(),
+    lastMessageId: "m2",
+    updatedAt: serverTimestamp(),
+  });
+  send.set(doc(adultAlice, "circleDirectChats/alice_bob/messages/m2"), {
+    senderUid: "alice",
+    text: "cross-cohort",
+    createdAt: serverTimestamp(),
+  });
+  await assertFails(send.commit());
+
+  // Blocking still removes history access.
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), "peopleBlocks/bob/blockedUsers/alice"), { createdAt: serverTimestamp() });
+  });
+  await assertFails(getDoc(doc(adultAlice, "circleDirectChats/alice_bob")));
 });

@@ -212,13 +212,13 @@ internal fun peopleFailureMessageForFirestoreCode(code: String, language: AppLan
             AppLanguage.HINDI -> "बहुत अधिक प्रयास हुए। थोड़ी देर बाद फिर कोशिश करें।"
             AppLanguage.ENGLISH -> "Too many attempts. Wait a little and try again."
 
-            AppLanguage.JAPANESE, AppLanguage.URDU -> "Too many attempts. Wait a little and try again."}
+            AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Too many attempts. Wait a little and try again.")}
         "PERMISSION_DENIED" -> when (language) {
             AppLanguage.BANGLA -> "এই কাজটি এই প্রোফাইল বা অ্যাকাউন্টের জন্য উপলভ্য নয়। পরে আবার চেষ্টা করুন।"
             AppLanguage.HINDI -> "यह कार्रवाई इस प्रोफ़ाइल या खाते के लिए उपलब्ध नहीं है। बाद में फिर कोशिश करें।"
             AppLanguage.ENGLISH -> "This action is unavailable for this profile or account. Try again later."
 
-            AppLanguage.JAPANESE, AppLanguage.URDU -> "This action is unavailable for this profile or account. Try again later."}
+            AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "This action is unavailable for this profile or account. Try again later.")}
         "UNAVAILABLE", "DEADLINE_EXCEEDED", "ABORTED" -> peopleConnectionFailureMessage(language)
         else -> null
     }
@@ -228,7 +228,7 @@ private fun peopleConnectionFailureMessage(language: AppLanguage): String = when
     AppLanguage.HINDI -> "कनेक्शन में समस्या है। इंटरनेट जाँचकर फिर कोशिश करें।"
     AppLanguage.ENGLISH -> "Connection problem. Check your internet and try again."
 
-    AppLanguage.JAPANESE, AppLanguage.URDU -> "Connection problem. Check your internet and try again."}
+    AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Connection problem. Check your internet and try again.")}
 
 internal fun mergeSocialMessages(
     confirmedMessages: List<SocialChatMessage>,
@@ -737,6 +737,45 @@ internal class PeopleRepository(context: Context) {
         onError: (Exception) -> Unit
     ): ListenerRegistration {
         requireSignedIn(uid)
+        if (ageCohort == UNVERIFIED_COHORT) {
+            return listenCircleGroupsIn(uid, ageCohort, onChange, onError)
+        }
+        // After an 18+ check moves the account from "unverified" to "teen"/"adult", groups joined
+        // before the switch stay visible (read-only) next to the current cohort's groups.
+        var current: List<CircleGroup> = emptyList()
+        var legacy: List<CircleGroup> = emptyList()
+        var currentLoaded = false
+        fun publish() {
+            if (currentLoaded) {
+                onChange((current + legacy).distinctBy { it.ageCohort + "/" + it.id }
+                    .sortedByDescending { it.lastMessageAtMillis })
+            }
+        }
+        val currentRegistration = listenCircleGroupsIn(uid, ageCohort, {
+            current = it
+            currentLoaded = true
+            publish()
+        }, onError)
+        val legacyRegistration = listenCircleGroupsIn(uid, UNVERIFIED_COHORT, {
+            legacy = it
+            publish()
+        }, {
+            // Legacy history is best effort; never block the current cohort's groups on it.
+            legacy = emptyList()
+            publish()
+        })
+        return ListenerRegistration {
+            currentRegistration.remove()
+            legacyRegistration.remove()
+        }
+    }
+
+    private fun listenCircleGroupsIn(
+        uid: String,
+        ageCohort: String,
+        onChange: (List<CircleGroup>) -> Unit,
+        onError: (Exception) -> Unit
+    ): ListenerRegistration {
         return circleGroupsCollection(ageCohort)
             .whereArrayContains("members", uid)
             .limit(MAX_CONVERSATIONS.toLong())

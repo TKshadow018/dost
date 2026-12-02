@@ -122,9 +122,9 @@ service cloud.firestore {
       return activeTokenTimeClaim('dostCipherUntil');
     }
 
+    // Cipher chats are layered on adult-only peopleChats, so they need the same active 18+ claim.
     function cipherAgeEligible() {
-      return signedIn()
-        && request.auth.token.get('dostAgeCohort', '') in ['teen', 'adult'];
+      return ageEligible();
     }
 
     function cipherSourceChatPath(sourceChatId) {
@@ -459,6 +459,15 @@ service cloud.firestore {
       return circleGroupMember(groupData, unverified)
         && !exists(circleGroupBlockedPath(groupId, request.auth.uid, unverified));
     }
+
+    // History stays readable after a member's Circle age cohort changes (for example unverified ->
+    // adult after an 18+ check). Posting, inviting and typing still require the matching cohort.
+    function circleGroupHistoryReader(groupId, groupData, unverified) {
+      return circleEligible()
+        && groupData.members is list
+        && request.auth.uid in groupData.members
+        && !exists(circleGroupBlockedPath(groupId, request.auth.uid, unverified));
+    }
     function validSafetyReport(data) {
       let baseValid = circleEligible()
         && data.keys().hasAll([
@@ -499,7 +508,9 @@ service cloud.firestore {
             && data.keys().hasAll(['conversationId'])
             && !data.keys().hasAny(['groupId', 'organizationId'])
             && exists(/databases/$(database)/documents/cipherChats/$(data.conversationId))
-            && cipherParticipant(get(/databases/$(database)/documents/cipherChats/$(data.conversationId)).data)
+            // Membership only: a participant must be able to report even after losing 18+ eligibility.
+            && get(/databases/$(database)/documents/cipherChats/$(data.conversationId)).data.members is list
+            && request.auth.uid in get(/databases/$(database)/documents/cipherChats/$(data.conversationId)).data.members
             && data.targetId in get(/databases/$(database)/documents/cipherChats/$(data.conversationId)).data.members
             && data.targetId != request.auth.uid)
           || (data.surface == 'circle_direct'
@@ -886,7 +897,6 @@ service cloud.firestore {
 
     match /circleContacts/{ownerUid}/contacts/{contactUid} {
       allow get: if circleEligible()
-        && sameCircleCohort(ownerUid, contactUid)
         && (request.auth.uid == ownerUid || request.auth.uid == contactUid);
       allow list: if circleEligible() && request.auth.uid == ownerUid;
       allow create: if circleEligible()
@@ -998,8 +1008,16 @@ service cloud.firestore {
           && request.resource.data.lastMessageId is string;
       }
 
+      function circleDirectHistoryReader() {
+        return circleEligible()
+          && resource.data.members is list
+          && request.auth.uid in resource.data.members
+          && neitherBlocked(resource.data.members[0], resource.data.members[1]);
+      }
+
       allow create: if validCircleDirectCreate();
-      allow get: if circleDirectCanAccess();
+      // Members keep read access to an existing chat after a cohort change; writes need the same cohort.
+      allow get: if circleDirectHistoryReader();
       allow list: if circleEligible()
         && request.auth.uid in resource.data.members;
       allow update: if circleDirectCanAccess() && validCircleDirectSummaryUpdate();
@@ -1013,7 +1031,6 @@ service cloud.firestore {
         allow get, list: if circleEligible()
           && parentChat().members is list
           && request.auth.uid in parentChat().members
-          && sameCircleCohort(parentChat().members[0], parentChat().members[1])
           && neitherBlocked(parentChat().members[0], parentChat().members[1]);
         allow create: if circleEligible()
           && parentChat().members is list
@@ -1359,9 +1376,8 @@ service cloud.firestore {
       }
 
       allow create: if validCircleGroupCreate(true);
-      allow get: if circleGroupCanAccess(groupId, resource.data, true);
+      allow get: if circleGroupHistoryReader(groupId, resource.data, true);
       allow list: if circleEligible()
-        && circleAgeCohort() == 'unverified'
         && request.auth.uid in resource.data.members;
       allow update: if !exists(circleGroupBlockedPath(groupId, request.auth.uid, true))
         && validCircleGroupUpdate(groupId, true);
@@ -1397,7 +1413,7 @@ service cloud.firestore {
       }
 
       match /messages/{messageId} {
-        allow get, list: if circleGroupCanAccess(groupId, parentGroup(), true);
+        allow get, list: if circleGroupHistoryReader(groupId, parentGroup(), true);
         allow create: if circleGroupCanAccess(groupId, parentGroup(), true)
           && request.resource.data.keys().hasAll(['senderUid', 'text', 'createdAt'])
           && request.resource.data.keys().hasOnly(['senderUid', 'text', 'createdAt'])

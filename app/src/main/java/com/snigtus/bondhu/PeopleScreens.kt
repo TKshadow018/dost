@@ -2296,6 +2296,7 @@ internal fun CircleGroupChatScreen(
     uid: String,
     group: CircleGroup,
     store: DostStore,
+    readOnly: Boolean = false,
     onBack: () -> Unit
 ) {
     val messageTheme = messagingThemeTokens(LocalDostThemePreset.current)
@@ -2676,8 +2677,17 @@ internal fun CircleGroupChatScreen(
                     value = draft,
                     onValueChange = { draft = it.take(2_000) },
                     modifier = Modifier.weight(1f),
-                    label = { Text(socialLabel(language, "Message", "বার্তা", "संदेश")) },
-                    enabled = !busy
+                    label = {
+                        Text(
+                            if (readOnly) socialLabel(
+                                language,
+                                "Read-only: your Circle age group changed after you joined.",
+                                "শুধু পড়া যাবে: যোগ দেওয়ার পরে আপনার Circle বয়সের গ্রুপ বদলেছে।",
+                                "केवल पढ़ें: जुड़ने के बाद आपका Circle आयु समूह बदल गया।"
+                            ) else socialLabel(language, "Message", "বার্তা", "संदेश")
+                        )
+                    },
+                    enabled = !busy && !readOnly
                 )
                 IconButton(
                     onClick = {
@@ -2701,7 +2711,7 @@ internal fun CircleGroupChatScreen(
                             }
                         }
                     },
-                    enabled = draft.isNotBlank() && !busy
+                    enabled = draft.isNotBlank() && !busy && !readOnly
                 ) {
                     Icon(
                         Icons.AutoMirrored.Filled.Send,
@@ -3523,7 +3533,7 @@ internal fun socialLabel(language: AppLanguage, english: String, bangla: String,
     AppLanguage.BANGLA -> bangla
     AppLanguage.HINDI -> hindi
 
-    AppLanguage.JAPANESE, AppLanguage.URDU -> english}
+    AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, english)}
 
 private fun formatPeopleMessageTime(timestampMillis: Long, language: AppLanguage): String {
     val locale = when (language) {
