@@ -353,7 +353,7 @@ private fun LoadingSystemFriends(language: AppLanguage) {
             AppLanguage.HINDI -> "दोस्तों की सूची लोड हो रही है…"
             AppLanguage.ENGLISH -> "Loading friends…"
 
-            AppLanguage.JAPANESE, AppLanguage.URDU -> "Loading friends…"})
+            AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Loading friends…")})
     }
 }
 
@@ -462,7 +462,7 @@ private fun MoreFriendsState(
                 AppLanguage.HINDI -> if (onStartOver != null) "आप सभी दोस्तों को देख चुके हैं" else "अभी कोई AI दोस्त उपलब्ध नहीं है"
                 AppLanguage.ENGLISH -> if (onStartOver != null) "You’ve seen all the friends" else "No AI friends are available right now"
 
-                AppLanguage.JAPANESE, AppLanguage.URDU -> if (onStartOver != null) "You’ve seen all the friends" else "No AI friends are available right now"},
+                AppLanguage.JAPANESE, AppLanguage.URDU -> if (onStartOver != null) JaUrCatalog.translate(language, "You’ve seen all the friends") else JaUrCatalog.translate(language, "No AI friends are available right now")},
             style = MaterialTheme.typography.titleLarge
         )
         Text(
@@ -471,7 +471,7 @@ private fun MoreFriendsState(
                 AppLanguage.HINDI -> if (onStartOver != null) "फिर से शुरू करें या दोस्तों को प्रबंधित करके जगह बनाएँ।" else "सूची फिर से देखें या वापस जाएँ।"
                 AppLanguage.ENGLISH -> if (onStartOver != null) "Start over or manage friends to make room." else "Retry the list or go back."
 
-                AppLanguage.JAPANESE, AppLanguage.URDU -> if (onStartOver != null) "Start over or manage friends to make room." else "Retry the list or go back."},
+                AppLanguage.JAPANESE, AppLanguage.URDU -> if (onStartOver != null) JaUrCatalog.translate(language, "Start over or manage friends to make room.") else JaUrCatalog.translate(language, "Retry the list or go back.")},
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodyMedium
         )
@@ -483,7 +483,7 @@ private fun MoreFriendsState(
                         AppLanguage.HINDI -> "फिर शुरू करें"
                         AppLanguage.ENGLISH -> "Start over"
 
-                        AppLanguage.JAPANESE, AppLanguage.URDU -> "Start over"})
+                        AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Start over")})
                 }
             }
             onRetry?.let { onClick ->
@@ -493,7 +493,7 @@ private fun MoreFriendsState(
                         AppLanguage.HINDI -> "फिर कोशिश करें"
                         AppLanguage.ENGLISH -> "Try again"
 
-                        AppLanguage.JAPANESE, AppLanguage.URDU -> "Try again"})
+                        AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Try again")})
                 }
             }
             onManageFriends?.let { onClick ->
@@ -503,7 +503,7 @@ private fun MoreFriendsState(
                         AppLanguage.HINDI -> "दोस्त प्रबंधित करें"
                         AppLanguage.ENGLISH -> "Manage friends"
 
-                        AppLanguage.JAPANESE, AppLanguage.URDU -> "Manage friends"})
+                        AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Manage friends")})
                 }
             }
         }
@@ -759,7 +759,7 @@ private fun SwipeableCharacterCard(
                     AppLanguage.HINDI -> "पसंद"
                     AppLanguage.ENGLISH -> "LIKE"
 
-                    AppLanguage.JAPANESE, AppLanguage.URDU -> "LIKE"},
+                    AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "LIKE")},
                 modifier = Modifier.align(Alignment.TopStart).padding(18.dp).graphicsLayer {
                     alpha = (horizontalOffset / threshold).coerceIn(0f, 1f)
                 }.background(Color(0xFF1F8A65), RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 6.dp),
@@ -772,7 +772,7 @@ private fun SwipeableCharacterCard(
                     AppLanguage.HINDI -> "पास"
                     AppLanguage.ENGLISH -> "PASS"
 
-                    AppLanguage.JAPANESE, AppLanguage.URDU -> "PASS"},
+                    AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "PASS")},
                 modifier = Modifier.align(Alignment.TopEnd).padding(18.dp).graphicsLayer {
                     alpha = (-horizontalOffset / threshold).coerceIn(0f, 1f)
                 }.background(Color(0xFFB8414C), RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 6.dp),
@@ -929,4 +929,4 @@ private fun localizedText(language: AppLanguage, english: String, hindi: String,
     AppLanguage.HINDI -> hindi
     AppLanguage.ENGLISH -> english
 
-    AppLanguage.JAPANESE, AppLanguage.URDU -> english}
+    AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, english)}

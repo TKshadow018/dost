@@ -16,7 +16,7 @@ internal fun DostBackButton(language: AppLanguage, onBack: () -> Unit) {
                 AppLanguage.HINDI -> "वापस"
                 AppLanguage.ENGLISH -> "Back"
 
-                AppLanguage.JAPANESE, AppLanguage.URDU -> "Back"}
+                AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Back")}
         )
     }
 }

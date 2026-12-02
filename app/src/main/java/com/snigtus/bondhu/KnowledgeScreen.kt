@@ -215,7 +215,7 @@ private fun MemoryDataScopeNotice(language: AppLanguage) {
         AppLanguage.HINDI -> "सहेजी गई जानकारी इस डिवाइस पर Dost के निजी ऐप स्टोरेज में रहती है। प्रासंगिक जानकारी चैट के साथ Dost के सर्वर और चुनी गई AI सेवा को भेजी जाती है। जानकारी सुधारने या हटाने से केवल भविष्य के जवाब बदलते हैं—पुराने संदेश या सर्वर आर्काइव नहीं मिटते। Settings में आर्काइव अलग से हटाएँ।"
         AppLanguage.ENGLISH -> "Saved facts stay in Dost's private app storage on this device. Relevant facts are sent with chats to Dost's server and the selected AI provider. Correcting or deleting a fact affects future replies only—it does not delete past messages or server archives. Delete archives separately in Settings."
 
-        AppLanguage.JAPANESE, AppLanguage.URDU -> "Saved facts stay in Dost's private app storage on this device. Relevant facts are sent with chats to Dost's server and the selected AI provider. Correcting or deleting a fact affects future replies only—it does not delete past messages or server archives. Delete archives separately in Settings."}
+        AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Saved facts stay in Dost's private app storage on this device. Relevant facts are sent with chats to Dost's server and the selected AI provider. Correcting or deleting a fact affects future replies only—it does not delete past messages or server archives. Delete archives separately in Settings.")}
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),

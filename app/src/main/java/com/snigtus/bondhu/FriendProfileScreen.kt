@@ -247,7 +247,7 @@ internal fun FriendProfileScreen(
                                 AppLanguage.HINDI -> "दोस्ती का नया पड़ाव: $stageTitle"
                                 AppLanguage.ENGLISH -> "Friendship reached $stageTitle"
 
-                                AppLanguage.JAPANESE, AppLanguage.URDU -> "Friendship reached $stageTitle"}
+                                AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Friendship reached $stageTitle")}
                         } else {
                             moment.title
                         }
@@ -566,7 +566,7 @@ private fun routineDaysText(days: Set<Int>, language: AppLanguage): String {
         AppLanguage.HINDI -> listOf("सोम", "मंगल", "बुध", "गुरु", "शुक्र", "शनि", "रवि")
         AppLanguage.ENGLISH -> listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
-        AppLanguage.JAPANESE, AppLanguage.URDU -> listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")}
+        AppLanguage.JAPANESE, AppLanguage.URDU -> listOf(JaUrCatalog.translate(language, "Mon"), JaUrCatalog.translate(language, "Tue"), JaUrCatalog.translate(language, "Wed"), JaUrCatalog.translate(language, "Thu"), JaUrCatalog.translate(language, "Fri"), JaUrCatalog.translate(language, "Sat"), JaUrCatalog.translate(language, "Sun"))}
     return days.sorted().mapNotNull { day -> labels.getOrNull(day - 1) }.joinToString(", ")
 }
 
@@ -597,4 +597,4 @@ private fun profileLabel(language: AppLanguage, english: String, bangla: String,
     AppLanguage.HINDI -> hindi
     AppLanguage.ENGLISH -> english
 
-    AppLanguage.JAPANESE, AppLanguage.URDU -> english}
+    AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, english)}

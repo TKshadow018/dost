@@ -58,13 +58,13 @@ object ReplyNotifier {
             AppLanguage.HINDI -> "24 घंटे स्थगित"
             AppLanguage.ENGLISH -> "Snooze 24 hours"
 
-            AppLanguage.JAPANESE, AppLanguage.URDU -> "Snooze 24 hours"}
+            AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Snooze 24 hours")}
         val pauseLabel = when (language) {
             AppLanguage.BANGLA -> "খোঁজ নেওয়া বিরতি"
             AppLanguage.HINDI -> "हालचाल रोकें"
             AppLanguage.ENGLISH -> "Pause check-ins"
 
-            AppLanguage.JAPANESE, AppLanguage.URDU -> "Pause check-ins"}
+            AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Pause check-ins")}
         val showPreview = DostStore(context).aiNotificationPreviewsEnabled()
         val title = if (showPreview) friend.name else "Dost"
         val text = if (showPreview) preview else when (language) {
@@ -72,7 +72,7 @@ object ReplyNotifier {
             AppLanguage.HINDI -> "आपके AI मित्र का नया जवाब आया है।"
             AppLanguage.ENGLISH -> "You have a new AI friend reply."
 
-            AppLanguage.JAPANESE, AppLanguage.URDU -> "You have a new AI friend reply."}
+            AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "You have a new AI friend reply.")}
         val publicVersion = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle("Dost")
@@ -81,7 +81,7 @@ object ReplyNotifier {
                 AppLanguage.HINDI -> "नया AI जवाब"
                 AppLanguage.ENGLISH -> "New AI reply"
 
-                AppLanguage.JAPANESE, AppLanguage.URDU -> "New AI reply"})
+                AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "New AI reply")})
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .build()
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)

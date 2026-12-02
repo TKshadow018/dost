@@ -263,7 +263,7 @@ private fun premiumText(language: AppLanguage, english: String, bangla: String, 
         AppLanguage.BANGLA -> bangla
         AppLanguage.HINDI -> hindi
 
-        AppLanguage.JAPANESE, AppLanguage.URDU -> english}
+        AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, english)}
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this

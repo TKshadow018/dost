@@ -135,7 +135,7 @@ fun authErrorMessage(language: AppLanguage, code: String?): String {
         AppLanguage.HINDI -> message.second
         AppLanguage.ENGLISH -> message.third
 
-        AppLanguage.JAPANESE, AppLanguage.URDU -> message.third}
+        AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, message.third)}
 }
 
 fun Throwable.authErrorCode(): String? = when (this) {

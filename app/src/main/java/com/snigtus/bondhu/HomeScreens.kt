@@ -83,19 +83,19 @@ private fun conversationMenuLabel(
         AppLanguage.HINDI -> if (active) "ऊपर से अनपिन करें" else "ऊपर पिन करें"
         AppLanguage.ENGLISH -> if (active) "Unpin from top" else "Pin to top"
 
-        AppLanguage.JAPANESE, AppLanguage.URDU -> if (active) "Unpin from top" else "Pin to top"}
+        AppLanguage.JAPANESE, AppLanguage.URDU -> if (active) JaUrCatalog.translate(language, "Unpin from top") else JaUrCatalog.translate(language, "Pin to top")}
     ConversationMenuAction.MUTE -> when (language) {
         AppLanguage.BANGLA -> if (active) "নোটিফিকেশন চালু করুন" else "নোটিফিকেশন বন্ধ করুন"
         AppLanguage.HINDI -> if (active) "सूचनाएँ अनम्यूट करें" else "सूचनाएँ म्यूट करें"
         AppLanguage.ENGLISH -> if (active) "Unmute notifications" else "Mute notifications"
 
-        AppLanguage.JAPANESE, AppLanguage.URDU -> if (active) "Unmute notifications" else "Mute notifications"}
+        AppLanguage.JAPANESE, AppLanguage.URDU -> if (active) JaUrCatalog.translate(language, "Unmute notifications") else JaUrCatalog.translate(language, "Mute notifications")}
     ConversationMenuAction.ARCHIVE -> when (language) {
         AppLanguage.BANGLA -> if (active) "আর্কাইভ থেকে ফিরিয়ে আনুন" else "চ্যাট আর্কাইভ করুন"
         AppLanguage.HINDI -> if (active) "आर्काइव से वापस लाएँ" else "चैट आर्काइव करें"
         AppLanguage.ENGLISH -> if (active) "Restore from archive" else "Archive chat"
 
-        AppLanguage.JAPANESE, AppLanguage.URDU -> if (active) "Restore from archive" else "Archive chat"}
+        AppLanguage.JAPANESE, AppLanguage.URDU -> if (active) JaUrCatalog.translate(language, "Restore from archive") else JaUrCatalog.translate(language, "Archive chat")}
 }
 
 internal sealed interface HomeInboxEntry {
@@ -751,13 +751,13 @@ private fun PeopleInboxStatus(
                         AppLanguage.HINDI -> if (circleOnly) "Circle समूह लोड हो रहे हैं…" else "लोगों की चैट लोड हो रही हैं…"
                         AppLanguage.ENGLISH -> if (circleOnly) "Loading Circle groups…" else "Loading People chats…"
 
-                        AppLanguage.JAPANESE, AppLanguage.URDU -> if (circleOnly) "Loading Circle groups…" else "Loading People chats…"}
+                        AppLanguage.JAPANESE, AppLanguage.URDU -> if (circleOnly) JaUrCatalog.translate(language, "Loading Circle groups…") else JaUrCatalog.translate(language, "Loading People chats…")}
                     error != null -> when (language) {
                         AppLanguage.BANGLA -> "${if (circleOnly) "Circle গ্রুপ" else "মানুষের চ্যাট"} লোড করা যায়নি: ${error.take(120)}"
                         AppLanguage.HINDI -> "${if (circleOnly) "Circle समूह" else "लोगों की चैट"} लोड नहीं हो सकीं: ${error.take(120)}"
                         AppLanguage.ENGLISH -> "${if (circleOnly) "Circle groups" else "People chats"} couldn't load: ${error.take(120)}"
 
-                        AppLanguage.JAPANESE, AppLanguage.URDU -> "${if (circleOnly) "Circle groups" else "People chats"} couldn't load: ${error.take(120)}"}
+                        AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "${if (circleOnly) "Circle groups" else "People chats"} couldn't load: ${error.take(120)}")}
                     else -> ""
                 },
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -771,7 +771,7 @@ private fun PeopleInboxStatus(
                             AppLanguage.HINDI -> "फिर कोशिश करें"
                             AppLanguage.ENGLISH -> "Retry"
 
-                            AppLanguage.JAPANESE, AppLanguage.URDU -> "Retry"})
+                            AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Retry")})
                     }
                     TextButton(onClick = onOpenPeople) {
                         Text(when (language) {
@@ -779,7 +779,7 @@ private fun PeopleInboxStatus(
                             AppLanguage.HINDI -> if (circleOnly) "Circle खोलें" else "People खोलें"
                             AppLanguage.ENGLISH -> if (circleOnly) "Open Circle" else "Open People"
 
-                            AppLanguage.JAPANESE, AppLanguage.URDU -> if (circleOnly) "Open Circle" else "Open People"})
+                            AppLanguage.JAPANESE, AppLanguage.URDU -> if (circleOnly) JaUrCatalog.translate(language, "Open Circle") else JaUrCatalog.translate(language, "Open People")})
                     }
                 }
             }
@@ -826,7 +826,7 @@ private fun CircleGroupInboxRow(
                     AppLanguage.HINDI -> "समूह · ${group.lastMessage.ifBlank { "अभी संदेश नहीं हैं" }}"
                     AppLanguage.ENGLISH -> "Group · ${group.lastMessage.ifBlank { "No messages yet" }}"
 
-                    AppLanguage.JAPANESE, AppLanguage.URDU -> "Group · ${group.lastMessage.ifBlank { "No messages yet" }}"},
+                    AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Group · ${group.lastMessage.ifBlank { "No messages yet" }}")},
                 maxLines = 1,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -912,7 +912,7 @@ private fun PeopleInboxRow(
                     AppLanguage.HINDI -> "लोग · ${conversation.lastMessage.ifBlank { "नमस्ते कहें" }}"
                     AppLanguage.ENGLISH -> "People · ${conversation.lastMessage.ifBlank { "Say hello" }}"
 
-                    AppLanguage.JAPANESE, AppLanguage.URDU -> "People · ${conversation.lastMessage.ifBlank { "Say hello" }}"},
+                    AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "People · ${conversation.lastMessage.ifBlank { "Say hello" }}")},
                 maxLines = 1,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -939,7 +939,7 @@ private fun PeopleInboxRow(
                         AppLanguage.HINDI -> "बातचीत के विकल्प"
                         AppLanguage.ENGLISH -> "Conversation options"
 
-                        AppLanguage.JAPANESE, AppLanguage.URDU -> "Conversation options"}
+                        AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Conversation options")}
                 )
             }
             DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
@@ -973,7 +973,7 @@ private fun ArchivedChatsShortcut(language: AppLanguage, onOpenArchived: () -> U
                 AppLanguage.HINDI -> "आर्काइव की गई चैट सक्रिय इनबॉक्स में नहीं दिखतीं।"
                 AppLanguage.ENGLISH -> "Archived chats are hidden from the active inbox."
 
-                AppLanguage.JAPANESE, AppLanguage.URDU -> "Archived chats are hidden from the active inbox."},
+                AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Archived chats are hidden from the active inbox.")},
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         TextButton(onClick = onOpenArchived) {
@@ -983,7 +983,7 @@ private fun ArchivedChatsShortcut(language: AppLanguage, onOpenArchived: () -> U
                     AppLanguage.HINDI -> "आर्काइव चैट देखें"
                     AppLanguage.ENGLISH -> "View archived chats"
 
-                    AppLanguage.JAPANESE, AppLanguage.URDU -> "View archived chats"}
+                    AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "View archived chats")}
             )
         }
     }
@@ -1050,7 +1050,7 @@ private fun EmptyArchivedChats(language: AppLanguage) {
                 AppLanguage.HINDI -> "कोई आर्काइव चैट नहीं"
                 AppLanguage.ENGLISH -> "No archived chats"
 
-                AppLanguage.JAPANESE, AppLanguage.URDU -> "No archived chats"},
+                AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "No archived chats")},
             style = MaterialTheme.typography.titleMedium
         )
         Text(
@@ -1059,7 +1059,7 @@ private fun EmptyArchivedChats(language: AppLanguage) {
                 AppLanguage.HINDI -> "चैट विकल्पों से आर्काइव की गई बातचीत यहाँ वापस ला सकते हैं।"
                 AppLanguage.ENGLISH -> "Archived chats appear here, where you can restore them from the conversation menu."
 
-                AppLanguage.JAPANESE, AppLanguage.URDU -> "Archived chats appear here, where you can restore them from the conversation menu."},
+                AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Archived chats appear here, where you can restore them from the conversation menu.")},
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
@@ -1095,9 +1095,9 @@ private fun EmptyPeopleInboxState(
                     else -> "No People chats yet"
                 }
                 AppLanguage.JAPANESE, AppLanguage.URDU -> when {
-                    contactsComingSoon -> "Circle contacts are coming soon for teens."
-                    circleOnly -> "Your Circle is empty"
-                    else -> "No People chats yet"
+                    contactsComingSoon -> JaUrCatalog.translate(language, "Circle contacts are coming soon for teens.")
+                    circleOnly -> JaUrCatalog.translate(language, "Your Circle is empty")
+                    else -> JaUrCatalog.translate(language, "No People chats yet")
                 }
             },
             style = MaterialTheme.typography.titleLarge
@@ -1123,7 +1123,7 @@ private fun NoChatsMatch(language: AppLanguage) {
             AppLanguage.HINDI -> "इस खोज में कोई चैट नहीं मिली।"
             AppLanguage.ENGLISH -> "No chats match your search."
 
-            AppLanguage.JAPANESE, AppLanguage.URDU -> "No chats match your search."},
+            AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "No chats match your search.")},
         modifier = Modifier.fillMaxWidth().padding(24.dp),
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
@@ -1147,19 +1147,19 @@ internal fun MainNavigationScaffold(
                             AppLanguage.HINDI -> "चैट"
                             AppLanguage.ENGLISH -> "Chats"
 
-                            AppLanguage.JAPANESE, AppLanguage.URDU -> "Chats"}
+                            AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Chats")}
                         MainTab.DISCOVER -> when (language) {
                             AppLanguage.BANGLA -> "খুঁজুন"
                             AppLanguage.HINDI -> "खोजें"
                             AppLanguage.ENGLISH -> "Discover"
 
-                            AppLanguage.JAPANESE, AppLanguage.URDU -> "Discover"}
+                            AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Discover")}
                         MainTab.PROFILE -> when (language) {
                             AppLanguage.BANGLA -> "প্রোফাইল"
                             AppLanguage.HINDI -> "प्रोफ़ाइल"
                             AppLanguage.ENGLISH -> "Profile"
 
-                            AppLanguage.JAPANESE, AppLanguage.URDU -> "Profile"}
+                            AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Profile")}
                     }
                     NavigationBarItem(
                         selected = selectedTab == tab,
@@ -1199,31 +1199,31 @@ internal fun DiscoverHomeScreen(
         AppLanguage.HINDI -> "खोजें"
         AppLanguage.ENGLISH -> "Discover"
 
-        AppLanguage.JAPANESE, AppLanguage.URDU -> "Discover"}
+        AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Discover")}
     val guideTitle = when (language) {
         AppLanguage.BANGLA -> "AI বন্ধু ও People"
         AppLanguage.HINDI -> "AI दोस्त और People"
         AppLanguage.ENGLISH -> "AI friends and People"
 
-        AppLanguage.JAPANESE, AppLanguage.URDU -> "AI friends and People"}
+        AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "AI friends and People")}
     val guideBody = when (language) {
         AppLanguage.BANGLA -> "AI বন্ধুরা কাল্পনিক চরিত্র; তাদের উত্তর AI তৈরি করে এবং ভুল হতে পারে।\n\nPeople হলো Dost-এর অন্য ব্যবহারকারী। প্রোফাইলের যোগাযোগ পছন্দ অনুযায়ী সরাসরি চ্যাট, অনুরোধ, অথবা নতুন যোগাযোগ বন্ধ থাকতে পারে।\n\nAI ও People কথোপকথন আলাদা ব্যবস্থায় চলে। People বার্তা AI-কে উত্তর তৈরির জন্য পাঠানো হয় না।"
         AppLanguage.HINDI -> "AI दोस्त काल्पनिक पात्र हैं; उनके जवाब AI बनाता है और उनमें गलतियाँ हो सकती हैं।\n\nPeople, Dost के अन्य उपयोगकर्ता हैं। उनकी प्रोफ़ाइल की संपर्क पसंद के अनुसार आप सीधे चैट कर सकते हैं, अनुरोध भेज सकते हैं, या नई बातचीत शुरू नहीं कर सकते।\n\nAI और People की बातचीत अलग प्रणालियों में चलती है। People के संदेश AI को जवाब बनाने के लिए नहीं भेजे जाते।"
         AppLanguage.ENGLISH -> "AI friends are fictional characters. Their replies are generated by AI and may be inaccurate.\n\nPeople are other Dost users. Their contact preference determines whether you can start a chat, send a request, or cannot start a new conversation.\n\nAI and People conversations use separate systems. People messages are not sent to AI to generate replies."
 
-        AppLanguage.JAPANESE, AppLanguage.URDU -> "AI friends are fictional characters. Their replies are generated by AI and may be inaccurate.\n\nPeople are other Dost users. Their contact preference determines whether you can start a chat, send a request, or cannot start a new conversation.\n\nAI and People conversations use separate systems. People messages are not sent to AI to generate replies."}
+        AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "AI friends are fictional characters. Their replies are generated by AI and may be inaccurate.\n\nPeople are other Dost users. Their contact preference determines whether you can start a chat, send a request, or cannot start a new conversation.\n\nAI and People conversations use separate systems. People messages are not sent to AI to generate replies.")}
     val guideAction = when (language) {
         AppLanguage.BANGLA -> "বুঝেছি"
         AppLanguage.HINDI -> "ठीक है"
         AppLanguage.ENGLISH -> "Got it"
 
-        AppLanguage.JAPANESE, AppLanguage.URDU -> "Got it"}
+        AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Got it")}
     val guideContentDescription = when (language) {
         AppLanguage.BANGLA -> "AI বন্ধু ও People সম্পর্কে জানুন"
         AppLanguage.HINDI -> "AI दोस्तों और People के बारे में जानें"
         AppLanguage.ENGLISH -> "About AI friends and People"
 
-        AppLanguage.JAPANESE, AppLanguage.URDU -> "About AI friends and People"}
+        AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "About AI friends and People")}
     Scaffold(
         topBar = {
             TopAppBar(
@@ -1266,7 +1266,7 @@ internal fun DiscoverHomeScreen(
                                     AppLanguage.HINDI -> "AI दोस्त"
                                     AppLanguage.ENGLISH -> "AI friends"
 
-                                    AppLanguage.JAPANESE, AppLanguage.URDU -> "AI friends"},
+                                    AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "AI friends")},
                                 style = MaterialTheme.typography.titleMedium
                             )
                             Text(
@@ -1275,7 +1275,7 @@ internal fun DiscoverHomeScreen(
                                     AppLanguage.HINDI -> "अलग व्यक्तित्व वाले काल्पनिक दोस्त खोजें या बनाएँ।"
                                     AppLanguage.ENGLISH -> "Find or create fictional friends with distinct personalities."
 
-                                    AppLanguage.JAPANESE, AppLanguage.URDU -> "Find or create fictional friends with distinct personalities."},
+                                    AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Find or create fictional friends with distinct personalities.")},
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 style = MaterialTheme.typography.bodyMedium
                             )
@@ -1321,7 +1321,7 @@ internal fun DiscoverHomeScreen(
                                     AppLanguage.HINDI -> "वास्तविक लोग"
                                     AppLanguage.ENGLISH -> "People"
 
-                                    AppLanguage.JAPANESE, AppLanguage.URDU -> "People"},
+                                    AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "People")},
                                 style = MaterialTheme.typography.titleMedium
                             )
                             Text(
@@ -1330,7 +1330,7 @@ internal fun DiscoverHomeScreen(
                                     AppLanguage.HINDI -> "योग्य वयस्कों के लिए अलग प्रोफ़ाइल और चैट।"
                                     AppLanguage.ENGLISH -> "A separate profile and chat experience for eligible adults."
 
-                                    AppLanguage.JAPANESE, AppLanguage.URDU -> "A separate profile and chat experience for eligible adults."},
+                                    AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "A separate profile and chat experience for eligible adults.")},
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 style = MaterialTheme.typography.bodyMedium
                             )
@@ -1360,7 +1360,7 @@ internal fun ProfileHomeScreen(
                         AppLanguage.HINDI -> "प्रोफ़ाइल"
                         AppLanguage.ENGLISH -> "Profile"
 
-                        AppLanguage.JAPANESE, AppLanguage.URDU -> "Profile"})
+                        AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Profile")})
                 }
             )
         }
@@ -1397,7 +1397,7 @@ internal fun ProfileHomeScreen(
                     AppLanguage.HINDI -> "सेटिंग्स और गोपनीयता"
                     AppLanguage.ENGLISH -> "Settings and privacy"
 
-                    AppLanguage.JAPANESE, AppLanguage.URDU -> "Settings and privacy"})
+                    AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Settings and privacy")})
             }
             if (superSecureEnabled) {
                 OutlinedButton(onClick = onOpenSuperSecure, modifier = Modifier.fillMaxWidth()) {
@@ -1419,26 +1419,26 @@ private fun EmptyFriendsState(onAdd: () -> Unit, language: AppLanguage) {
             AppLanguage.HINDI -> "अभी कोई दोस्त नहीं"
             AppLanguage.ENGLISH -> "No friends yet"
 
-            AppLanguage.JAPANESE, AppLanguage.URDU -> "No friends yet"}, style = MaterialTheme.typography.titleLarge)
+            AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "No friends yet")}, style = MaterialTheme.typography.titleLarge)
         Text(when (language) {
             AppLanguage.BANGLA -> "একজন কাল্পনিক AI বন্ধু বেছে নিন—প্রত্যেকের নিজস্ব ব্যক্তিত্ব আছে। কথোপকথনে তারা আপনার সম্পর্কে প্রাসঙ্গিক তথ্য মনে রাখতে পারে; আপনি তা পর্যালোচনা বা মুছে ফেলতে পারবেন।"
             AppLanguage.HINDI -> "एक काल्पनिक AI दोस्त चुनें—हर एक का अपना व्यक्तित्व है। बातचीत से वे आपके बारे में उपयोगी बातें याद रख सकते हैं; आप उन्हें देख या हटा सकते हैं।"
             AppLanguage.ENGLISH -> "Choose a fictional AI friend with their own personality. They can remember useful details from your conversations, and you can review or remove those memories."
 
-            AppLanguage.JAPANESE, AppLanguage.URDU -> "Choose a fictional AI friend with their own personality. They can remember useful details from your conversations, and you can review or remove those memories."}, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Choose a fictional AI friend with their own personality. They can remember useful details from your conversations, and you can review or remove those memories.")}, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(when (language) {
             AppLanguage.BANGLA -> "বন্ধুরা নিজে থেকে বার্তা দিলে সেটি সেটিংসে চালু বা বন্ধ করতে পারবেন।"
             AppLanguage.HINDI -> "दोस्तों के अपने-आप संदेश भेजने को सेटिंग्स में चालू या बंद कर सकते हैं।"
             AppLanguage.ENGLISH -> "You can turn friend-initiated messages on or off in Settings."
 
-            AppLanguage.JAPANESE, AppLanguage.URDU -> "You can turn friend-initiated messages on or off in Settings."}, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "You can turn friend-initiated messages on or off in Settings.")}, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Button(onClick = onAdd) {
             Text(when (language) {
                 AppLanguage.BANGLA -> "বন্ধু যোগ করুন"
                 AppLanguage.HINDI -> "दोस्त जोड़ें"
                 AppLanguage.ENGLISH -> "Add a friend"
 
-                AppLanguage.JAPANESE, AppLanguage.URDU -> "Add a friend"})
+                AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Add a friend")})
         }
     }
 }
@@ -1605,7 +1605,7 @@ internal fun AddFriendDialog(language: AppLanguage, onDismiss: () -> Unit, onAdd
             value = personality,
             onValueChange = { personality = it },
             label = { Text(when (language) { AppLanguage.BANGLA -> "ব্যক্তিত্ব"; AppLanguage.HINDI -> "व्यक्तित्व"; AppLanguage.ENGLISH -> "Personality"
-                AppLanguage.JAPANESE, AppLanguage.URDU -> "Personality"}) },
+                AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Personality")}) },
             modifier = Modifier.fillMaxWidth(),
             minLines = 2
         )
@@ -1613,7 +1613,7 @@ internal fun AddFriendDialog(language: AppLanguage, onDismiss: () -> Unit, onAdd
             value = greeting,
             onValueChange = { greeting = it },
             label = { Text(when (language) { AppLanguage.BANGLA -> "প্রথম বার্তা"; AppLanguage.HINDI -> "पहला संदेश"; AppLanguage.ENGLISH -> "First message"
-                AppLanguage.JAPANESE, AppLanguage.URDU -> "First message"}) },
+                AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "First message")}) },
             modifier = Modifier.fillMaxWidth(),
             minLines = 2
         )
@@ -1748,7 +1748,7 @@ internal fun SettingsScreen(
         AppLanguage.HINDI -> "सेटिंग्स"
         AppLanguage.ENGLISH -> "Settings"
 
-        AppLanguage.JAPANESE, AppLanguage.URDU -> "Settings"}
+        AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Settings")}
     Scaffold(
         topBar = {
             TopAppBar(
@@ -1816,20 +1816,20 @@ internal fun SettingsScreen(
                     AppLanguage.HINDI -> "खाता"
                     AppLanguage.ENGLISH -> "Account"
 
-                    AppLanguage.JAPANESE, AppLanguage.URDU -> "Account"}) {
+                    AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Account")}) {
                     Text(when (language) {
                         AppLanguage.BANGLA -> "সাইন ইন করা অ্যাকাউন্ট: $signedInEmail"
                         AppLanguage.HINDI -> "साइन इन खाता: $signedInEmail"
                         AppLanguage.ENGLISH -> "Signed in as $signedInEmail"
 
-                        AppLanguage.JAPANESE, AppLanguage.URDU -> "Signed in as $signedInEmail"}, style = MaterialTheme.typography.bodySmall)
+                        AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Signed in as $signedInEmail")}, style = MaterialTheme.typography.bodySmall)
                     OutlinedButton(onClick = onSignOut, modifier = Modifier.fillMaxWidth()) {
                         Text(when (language) {
                             AppLanguage.BANGLA -> "সাইন আউট"
                             AppLanguage.HINDI -> "साइन आउट"
                             AppLanguage.ENGLISH -> "Sign out"
 
-                            AppLanguage.JAPANESE, AppLanguage.URDU -> "Sign out"})
+                            AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Sign out")})
                     }
                     OutlinedButton(
                         onClick = {
@@ -1844,7 +1844,7 @@ internal fun SettingsScreen(
                                 AppLanguage.HINDI -> "खाता हटाएँ"
                                 AppLanguage.ENGLISH -> "Delete account"
 
-                                AppLanguage.JAPANESE, AppLanguage.URDU -> "Delete account"},
+                                AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Delete account")},
                             color = MaterialTheme.colorScheme.error
                         )
                     }
@@ -1856,7 +1856,7 @@ internal fun SettingsScreen(
                     AppLanguage.HINDI -> "ऐप प्राथमिकताएँ"
                     AppLanguage.ENGLISH -> "App preferences"
 
-                    AppLanguage.JAPANESE, AppLanguage.URDU -> "App preferences"}) {
+                    AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "App preferences")}) {
                     Text(LocalizedText.MESSAGING_STYLE.resolve(language), style = MaterialTheme.typography.titleSmall)
                     DostThemePreset.entries.forEach { preset ->
                         ThemeOptionButton(
@@ -1899,7 +1899,7 @@ internal fun SettingsScreen(
                     AppLanguage.HINDI -> "वैकल्पिक उपयोग विश्लेषण"
                     AppLanguage.ENGLISH -> "Optional usage analytics"
 
-                    AppLanguage.JAPANESE, AppLanguage.URDU -> "Optional usage analytics"}) {
+                    AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Optional usage analytics")}) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
@@ -1910,7 +1910,7 @@ internal fun SettingsScreen(
                                 AppLanguage.HINDI -> "गुमनाम इवेंट काउंटर साझा करें"
                                 AppLanguage.ENGLISH -> "Share anonymous event counts"
 
-                                AppLanguage.JAPANESE, AppLanguage.URDU -> "Share anonymous event counts"},
+                                AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Share anonymous event counts")},
                             modifier = Modifier.weight(1f),
                             style = MaterialTheme.typography.titleSmall
                         )
@@ -1925,7 +1925,7 @@ internal fun SettingsScreen(
                             AppLanguage.HINDI -> "वैकल्पिक। संदेश, प्रोफ़ाइल जानकारी, खाता या इंस्टॉलेशन ID नहीं भेजी जाती। सर्वर केवल इवेंट की दैनिक कुल संख्या 90 दिनों तक रखता है; नेटवर्क अनुरोध में सर्वर आपका IP पता देख सकता है।"
                             AppLanguage.ENGLISH -> "Optional. Messages, profile details, account data, and installation IDs are not sent. The server keeps only daily event totals for 90 days; it may see your IP address as part of the network request."
 
-                            AppLanguage.JAPANESE, AppLanguage.URDU -> "Optional. Messages, profile details, account data, and installation IDs are not sent. The server keeps only daily event totals for 90 days; it may see your IP address as part of the network request."},
+                            AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Optional. Messages, profile details, account data, and installation IDs are not sent. The server keeps only daily event totals for 90 days; it may see your IP address as part of the network request.")},
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1937,7 +1937,7 @@ internal fun SettingsScreen(
                     AppLanguage.HINDI -> "दोस्तों के संदेश"
                     AppLanguage.ENGLISH -> "Friend messages"
 
-                    AppLanguage.JAPANESE, AppLanguage.URDU -> "Friend messages"}) {
+                    AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Friend messages")}) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             when (language) {
@@ -1945,7 +1945,7 @@ internal fun SettingsScreen(
                                 AppLanguage.HINDI -> "AI जवाबों का पूर्वावलोकन दिखाएँ"
                                 AppLanguage.ENGLISH -> "Show AI reply previews"
 
-                                AppLanguage.JAPANESE, AppLanguage.URDU -> "Show AI reply previews"},
+                                AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Show AI reply previews")},
                             modifier = Modifier.weight(1f),
                             style = MaterialTheme.typography.titleSmall
                         )
@@ -1960,7 +1960,7 @@ internal fun SettingsScreen(
                             AppLanguage.HINDI -> "डिफ़ॉल्ट रूप से बंद। चालू करने पर सूचना में AI का जवाब दिखेगा; बंद रहने पर केवल नए AI जवाब की सूचना मिलेगी। लॉक स्क्रीन पर जवाब नहीं दिखता।"
                             AppLanguage.ENGLISH -> "Off by default. When enabled, notifications can show the AI reply; otherwise they only say you have a new AI reply. Replies stay hidden on the lock screen."
 
-                            AppLanguage.JAPANESE, AppLanguage.URDU -> "Off by default. When enabled, notifications can show the AI reply; otherwise they only say you have a new AI reply. Replies stay hidden on the lock screen."},
+                            AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Off by default. When enabled, notifications can show the AI reply; otherwise they only say you have a new AI reply. Replies stay hidden on the lock screen.")},
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1971,7 +1971,7 @@ internal fun SettingsScreen(
                                 AppLanguage.HINDI -> "दोस्तों को बातचीत शुरू करने दें"
                                 AppLanguage.ENGLISH -> "Let friends start conversations"
 
-                                AppLanguage.JAPANESE, AppLanguage.URDU -> "Let friends start conversations"},
+                                AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Let friends start conversations")},
                             modifier = Modifier.weight(1f),
                             style = MaterialTheme.typography.titleSmall
                         )
@@ -1983,7 +1983,7 @@ internal fun SettingsScreen(
                             AppLanguage.HINDI -> "यह डिफ़ॉल्ट रूप से बंद है। चालू करने पर नियमित अभिवादन और स्वचालित फ़ॉलो-अप नियंत्रित होंगे; आपके सेट किए रिमाइंडर चलते रहेंगे। Android 13 या नए संस्करण पर चालू करने के बाद नोटिफ़िकेशन अनुमति माँगी जाएगी।"
                             AppLanguage.ENGLISH -> "Off by default. When enabled, this controls routine greetings and automatic check-ins; reminders you set yourself still run. On Android 13+, notification permission is requested after you turn this on."
 
-                            AppLanguage.JAPANESE, AppLanguage.URDU -> "Off by default. When enabled, this controls routine greetings and automatic check-ins; reminders you set yourself still run. On Android 13+, notification permission is requested after you turn this on."},
+                            AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Off by default. When enabled, this controls routine greetings and automatic check-ins; reminders you set yourself still run. On Android 13+, notification permission is requested after you turn this on.")},
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1994,7 +1994,7 @@ internal fun SettingsScreen(
                                 AppLanguage.HINDI -> "Android सूचना सेटिंग"
                                 AppLanguage.ENGLISH -> "Android notification settings"
 
-                                AppLanguage.JAPANESE, AppLanguage.URDU -> "Android notification settings"})
+                                AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Android notification settings")})
                         }
                     }
                     Text(
@@ -2003,7 +2003,7 @@ internal fun SettingsScreen(
                             AppLanguage.HINDI -> "शांत समय"
                             AppLanguage.ENGLISH -> "Quiet hours"
 
-                            AppLanguage.JAPANESE, AppLanguage.URDU -> "Quiet hours"},
+                            AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Quiet hours")},
                         style = MaterialTheme.typography.titleSmall
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2038,7 +2038,7 @@ internal fun SettingsScreen(
                             AppLanguage.HINDI -> "दोस्तों के संदेशों के बीच न्यूनतम अंतर: $proactiveCadenceMinutes मिनट"
                             AppLanguage.ENGLISH -> "Minimum interval between proactive messages: $proactiveCadenceMinutes minutes"
 
-                            AppLanguage.JAPANESE, AppLanguage.URDU -> "Minimum interval between proactive messages: $proactiveCadenceMinutes minutes"},
+                            AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Minimum interval between proactive messages: $proactiveCadenceMinutes minutes")},
                         style = MaterialTheme.typography.bodySmall
                     )
                     listOf(60, 180, 360, 720).forEach { minutes ->
@@ -2051,7 +2051,7 @@ internal fun SettingsScreen(
                                 AppLanguage.HINDI -> "$minutes मिनट"
                                 AppLanguage.ENGLISH -> "$minutes min"
 
-                                AppLanguage.JAPANESE, AppLanguage.URDU -> "$minutes min"})
+                                AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "$minutes min")})
                         }
                     }
                     Text(
@@ -2060,7 +2060,7 @@ internal fun SettingsScreen(
                             AppLanguage.HINDI -> "स्वचालित बातचीत फ़ॉलो-अप: $automaticFollowUpMinutes मिनट"
                             AppLanguage.ENGLISH -> "Automatic conversation follow-up: $automaticFollowUpMinutes minutes"
 
-                            AppLanguage.JAPANESE, AppLanguage.URDU -> "Automatic conversation follow-up: $automaticFollowUpMinutes minutes"},
+                            AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Automatic conversation follow-up: $automaticFollowUpMinutes minutes")},
                         style = MaterialTheme.typography.bodySmall
                     )
                     listOf(5, 15, 30, 60, 120).forEach { minutes ->
@@ -2073,7 +2073,7 @@ internal fun SettingsScreen(
                                 AppLanguage.HINDI -> "$minutes मिनट"
                                 AppLanguage.ENGLISH -> "$minutes min"
 
-                                AppLanguage.JAPANESE, AppLanguage.URDU -> "$minutes min"})
+                                AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "$minutes min")})
                         }
                     }
                 }
@@ -2131,14 +2131,14 @@ internal fun SettingsScreen(
                     AppLanguage.HINDI -> "आपकी जानकारी"
                     AppLanguage.ENGLISH -> "Your information"
 
-                    AppLanguage.JAPANESE, AppLanguage.URDU -> "Your information"}) {
+                    AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Your information")}) {
                     Button(onClick = onKnowledge, modifier = Modifier.fillMaxWidth()) {
                         Text(when (language) {
                             AppLanguage.BANGLA -> "আমার সম্পর্কে জানা তথ্য"
                             AppLanguage.HINDI -> "मेरे बारे में जानकारी"
                             AppLanguage.ENGLISH -> "Knowledge about me"
 
-                            AppLanguage.JAPANESE, AppLanguage.URDU -> "Knowledge about me"})
+                            AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Knowledge about me")})
                     }
                 }
             }
@@ -2148,14 +2148,14 @@ internal fun SettingsScreen(
                     AppLanguage.HINDI -> "दोस्त प्रबंधित करें"
                     AppLanguage.ENGLISH -> "Manage friends"
 
-                    AppLanguage.JAPANESE, AppLanguage.URDU -> "Manage friends"}) {
+                    AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Manage friends")}) {
                     if (friends.isEmpty()) {
                         Text(when (language) {
                             AppLanguage.BANGLA -> "এখনও কোনো বন্ধু নেই"
                             AppLanguage.HINDI -> "अभी कोई दोस्त नहीं"
                             AppLanguage.ENGLISH -> "No friends yet"
 
-                            AppLanguage.JAPANESE, AppLanguage.URDU -> "No friends yet"}, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "No friends yet")}, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     friends.forEach { friend ->
                         Row(
@@ -2170,7 +2170,7 @@ internal fun SettingsScreen(
                                     AppLanguage.HINDI -> "हटाएँ"
                                     AppLanguage.ENGLISH -> "Delete"
 
-                                    AppLanguage.JAPANESE, AppLanguage.URDU -> "Delete"}, color = MaterialTheme.colorScheme.error)
+                                    AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Delete")}, color = MaterialTheme.colorScheme.error)
                             }
                         }
                     }
@@ -2268,13 +2268,13 @@ internal fun SettingsScreen(
                 AppLanguage.HINDI -> "दोस्त हटाएँ?"
                 AppLanguage.ENGLISH -> "Delete friend?"
 
-                AppLanguage.JAPANESE, AppLanguage.URDU -> "Delete friend?"}) },
+                AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Delete friend?")}) },
             text = { Text(when (language) {
                 AppLanguage.BANGLA -> "${friend.name} এবং তার চ্যাট মুছে যাবে।"
                 AppLanguage.HINDI -> "${friend.name} और उसकी चैट हटा दी जाएगी।"
                 AppLanguage.ENGLISH -> "${friend.name} and this chat will be removed."
 
-                AppLanguage.JAPANESE, AppLanguage.URDU -> "${friend.name} and this chat will be removed."}) },
+                AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "${friend.name} and this chat will be removed.")}) },
             confirmButton = {
                 TextButton(onClick = { friendToDelete = null; onDeleteFriend(friend) }) {
                     Text(when (language) {
@@ -2282,7 +2282,7 @@ internal fun SettingsScreen(
                         AppLanguage.HINDI -> "हटाएँ"
                         AppLanguage.ENGLISH -> "Delete"
 
-                        AppLanguage.JAPANESE, AppLanguage.URDU -> "Delete"}, color = MaterialTheme.colorScheme.error)
+                        AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Delete")}, color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
@@ -2403,31 +2403,31 @@ private fun themePresetDescription(preset: DostThemePreset, language: AppLanguag
         AppLanguage.HINDI -> "मैसेंजर सूची • नीले संदेश"
         AppLanguage.ENGLISH -> "Messenger-style list and blue bubbles"
 
-        AppLanguage.JAPANESE, AppLanguage.URDU -> "Messenger-style list and blue bubbles"}
+        AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Messenger-style list and blue bubbles")}
     DostThemePreset.VIBER -> when (language) {
         AppLanguage.BANGLA -> "ভাইবারের বেগুনি • গোলাকার বার্তা"
         AppLanguage.HINDI -> "वाइबर बैंगनी • गोल संदेश"
         AppLanguage.ENGLISH -> "Viber-style violet and rounded bubbles"
 
-        AppLanguage.JAPANESE, AppLanguage.URDU -> "Viber-style violet and rounded bubbles"}
+        AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Viber-style violet and rounded bubbles")}
     DostThemePreset.WHATSAPP -> when (language) {
         AppLanguage.BANGLA -> "হোয়াটসঅ্যাপ সবুজ • হালকা চ্যাট"
         AppLanguage.HINDI -> "व्हाट्सऐप हरा • हल्की चैट"
         AppLanguage.ENGLISH -> "WhatsApp-style green and light chat"
 
-        AppLanguage.JAPANESE, AppLanguage.URDU -> "WhatsApp-style green and light chat"}
+        AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "WhatsApp-style green and light chat")}
     DostThemePreset.PURE_BLACK -> when (language) {
         AppLanguage.BANGLA -> "বিশুদ্ধ কালো • সাদাকালো"
         AppLanguage.HINDI -> "शुद्ध काला • मोनोक्रोम"
         AppLanguage.ENGLISH -> "True black • monochrome"
 
-        AppLanguage.JAPANESE, AppLanguage.URDU -> "True black • monochrome"}
+        AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "True black • monochrome")}
     DostThemePreset.APPLE_MESSAGES -> when (language) {
         AppLanguage.BANGLA -> "মেসেজেস নীল • iMessage বার্তা"
         AppLanguage.HINDI -> "मैसेजेस नीला • iMessage संदेश"
         AppLanguage.ENGLISH -> "Messages-style list and iMessage bubbles"
 
-        AppLanguage.JAPANESE, AppLanguage.URDU -> "Messages-style list and iMessage bubbles"}
+        AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Messages-style list and iMessage bubbles")}
 }
 
 @Composable

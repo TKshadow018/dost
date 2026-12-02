@@ -536,6 +536,6 @@ private fun cipherText(language: AppLanguage, english: String): String = when (l
     AppLanguage.BANGLA -> english
     AppLanguage.HINDI -> english
 
-    AppLanguage.JAPANESE, AppLanguage.URDU -> english}
+    AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, english)}
 
 private const val CIPHER_AUTO_LOCK_MILLIS = 60_000L

@@ -90,7 +90,7 @@ internal fun SuperSecureScreen(
                             AppLanguage.HINDI -> "Shield"
                             AppLanguage.ENGLISH -> "Shield"
 
-                        AppLanguage.JAPANESE, AppLanguage.URDU -> "Shield"})
+                        AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Shield")})
                 },
                 navigationIcon = {
                     IconButton(onClick = {

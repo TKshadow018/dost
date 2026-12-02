@@ -230,7 +230,7 @@ internal object PeopleCallNotifications {
         AppLanguage.BANGLA -> bangla
         AppLanguage.HINDI -> hindi
 
-        AppLanguage.JAPANESE, AppLanguage.URDU -> english}
+        AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, english)}
 
     private const val TAG = "PeopleCall"
     const val ACTION_OPEN_INCOMING = "com.snigtus.dost.action.PEOPLE_CALL_OPEN"
