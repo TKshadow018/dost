@@ -25,13 +25,20 @@ internal class AccountDeletionClient {
             val statusCode = connection.responseCode
             val responseStream = if (statusCode in 200..299) connection.inputStream else connection.errorStream
             val body = responseStream?.bufferedReader()?.use { it.readText() }.orEmpty()
-            val response = JSONObject(body)
+            val response = runCatching { JSONObject(body) }.getOrNull()
             if (statusCode !in 200..299) {
                 throw IOException(
-                    response.optString("error").ifBlank {
-                        "Could not delete your account (HTTP $statusCode)."
+                    response?.optString("error").orEmpty().ifBlank {
+                        if (statusCode == 404) {
+                            "Account deletion is temporarily unavailable. Nothing was deleted; please try again later."
+                        } else {
+                            "Could not delete your account (HTTP $statusCode). Nothing else was changed; please try again."
+                        }
                     }
                 )
+            }
+            if (response == null) {
+                throw IOException("The account deletion service did not confirm deletion.")
             }
             if (!response.optBoolean("deleted", false)) {
                 throw IOException("The account deletion service did not confirm deletion.")

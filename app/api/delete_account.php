@@ -142,14 +142,16 @@ if ($accountLookup === false || $accountLookup['status'] !== 200
     dost_delete_account_respond(503, array('error' => 'Account deletion is temporarily unavailable'));
 }
 
-$deletedArchiveSessions = dost_delete_account_archive($uid);
-if ($deletedArchiveSessions === false) {
-    error_log('Dost account archive deletion failed.');
-    dost_delete_account_respond(503, array('error' => 'Could not remove the account conversation archive'));
-}
+// Firestore first: every step is idempotent, so a failure here can simply be retried and the
+// conversation archive is untouched until the shared data is gone.
 if (!dost_account_delete_firestore_data($projectId, $serviceToken, $uid)) {
     error_log('Dost account Firestore deletion failed.');
     dost_delete_account_respond(503, array('error' => 'Could not remove all account data; retry deletion'));
+}
+$deletedArchiveSessions = dost_delete_account_archive($uid);
+if ($deletedArchiveSessions === false) {
+    error_log('Dost account archive deletion failed.');
+    dost_delete_account_respond(503, array('error' => 'Could not remove the account conversation archive; retry deletion'));
 }
 $authDeletion = dost_account_http_json(
     'POST',
