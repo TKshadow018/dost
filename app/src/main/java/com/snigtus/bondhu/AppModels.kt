@@ -5,7 +5,6 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 
 enum class AppScreen { LANGUAGE_SETUP, SPLASH, AUTH, REGISTER, HOME, FRIEND_PROFILE, SETTINGS, PRIVACY, PREMIUM, SYSTEM_FRIEND_PICKER, CHAT, PEOPLE, PEOPLE_CHAT, CIRCLE_GROUP_CHAT, CIRCLE_DIRECT_CHAT, CIPHER, SUPER_SECURE, GAMES, KNOWLEDGE }
-enum class AppLanguage { ENGLISH, BANGLA, HINDI }
 enum class AuthMode { SIGN_IN, CREATE_ACCOUNT, FORGOT_PASSWORD, VERIFY_EMAIL }
 
 internal fun splashBrandLanguage(appLanguage: AppLanguage, chatLanguage: AppLanguage): AppLanguage =
@@ -142,18 +141,14 @@ fun conversationStarters(friend: Friend, language: AppLanguage): List<String> {
         .distinctBy { it.lowercase() }
         .take(3)
     if (interests.isEmpty()) {
-        return when (language) {
-            AppLanguage.BANGLA -> listOf("আজকের দিনের সেরা অংশ কী ছিল?", "সম্প্রতি কী শিখেছ?", "এখন কোন বিষয়টি নিয়ে ভাবছ?")
-            AppLanguage.HINDI -> listOf("आज के दिन का सबसे अच्छा हिस्सा क्या था?", "हाल में क्या नया सीखा?", "इन दिनों किस बारे में सोच रहे हो?")
-            AppLanguage.ENGLISH -> listOf("What was the best part of your day?", "What have you learned recently?", "What have you been thinking about lately?")
-        }
+        return listOf(
+            LocalizedText.CONVERSATION_STARTER_BEST_PART,
+            LocalizedText.CONVERSATION_STARTER_LEARNING,
+            LocalizedText.CONVERSATION_STARTER_THINKING
+        ).map { it.resolve(language) }
     }
     return interests.map { interest ->
-        when (language) {
-            AppLanguage.BANGLA -> "$interest নিয়ে তোমার সবচেয়ে ভালো লাগার বিষয় কী?"
-            AppLanguage.HINDI -> "$interest के बारे में तुम्हें सबसे ज़्यादा क्या पसंद है?"
-            AppLanguage.ENGLISH -> "What do you enjoy most about $interest?"
-        }
+        LocalizedText.CONVERSATION_STARTER_INTEREST.resolve(language, interest)
     }
 }
 
@@ -278,11 +273,7 @@ data class Friend(
 data class ProfileFailure(val message: String, val detail: String?)
 
 fun profileFailureText(language: AppLanguage, causeMessage: String?, detailLimit: Int = 120): ProfileFailure {
-    val message = when (language) {
-        AppLanguage.BANGLA -> "প্রোফাইল তৈরি করা যায়নি"
-        AppLanguage.HINDI -> "प्रोफ़ाइल नहीं बन सकी"
-        AppLanguage.ENGLISH -> "Couldn't create their profile"
-    }
+    val message = LocalizedText.PROFILE_CREATE_FAILED.resolve(language)
     val collapsed = causeMessage?.trim()?.replace(Regex("\\s+"), " ").orEmpty()
     val detail = collapsed.takeIf { it.isNotBlank() && it != "null" }?.take(detailLimit)
     return ProfileFailure(message, detail)
@@ -585,11 +576,7 @@ fun displayMemoryCategory(category: String): String {
 
 fun memoryCategoryLabel(category: String, language: AppLanguage): String {
     val key = category.trim().lowercase().replace(' ', '_')
-    val translated = when (language) {
-        AppLanguage.BANGLA -> MEMORY_CATEGORY_BANGLA[key]
-        AppLanguage.HINDI -> MEMORY_CATEGORY_HINDI[key]
-        AppLanguage.ENGLISH -> null
-    }
+    val translated = localizedMemoryCategory(language, key)
     return translated ?: displayMemoryCategory(key)
 }
 
@@ -671,46 +658,6 @@ private fun dropDuplicateMemories(memories: MutableList<UserMemory>, keepIndex: 
     }
 }
 
-private val MEMORY_CATEGORY_BANGLA = mapOf(
-    "family" to "পরিবার",
-    "relatives" to "আত্মীয়",
-    "address" to "ঠিকানা",
-    "contact" to "যোগাযোগ",
-    "profile" to "প্রোফাইল",
-    "preferences" to "পছন্দ",
-    "interests" to "আগ্রহ",
-    "goals" to "লক্ষ্য",
-    "routines" to "রুটিন",
-    "important_dates" to "গুরুত্বপূর্ণ তারিখ",
-    "relationships" to "সম্পর্ক",
-    "health" to "স্বাস্থ্য",
-    "work_or_study" to "কাজ বা পড়াশোনা",
-    "education" to "শিক্ষা",
-    "finances" to "আর্থিক",
-    "travel" to "ভ্রমণ",
-    "other" to "অন্যান্য"
-)
-
-private val MEMORY_CATEGORY_HINDI = mapOf(
-    "family" to "परिवार",
-    "relatives" to "रिश्तेदार",
-    "address" to "पता",
-    "contact" to "संपर्क",
-    "profile" to "प्रोफ़ाइल",
-    "preferences" to "पसंद",
-    "interests" to "रुचियाँ",
-    "goals" to "लक्ष्य",
-    "routines" to "दिनचर्या",
-    "important_dates" to "ज़रूरी तारीखें",
-    "relationships" to "रिश्ते",
-    "health" to "सेहत",
-    "work_or_study" to "काम या पढ़ाई",
-    "education" to "शिक्षा",
-    "finances" to "पैसा",
-    "travel" to "यात्रा",
-    "other" to "अन्य"
-)
-
 data class SessionSummary(val sessionId: String, val startedAtMillis: Long, val endedAtMillis: Long, val summary: String)
 
 data class AiReply(
@@ -770,33 +717,35 @@ fun friendshipStageIndex(score: Int): Int = when (score.coerceIn(0, 100)) {
 fun friendshipStageScore(stageIndex: Int): Int =
     listOf(0, 11, 21, 31, 41, 51, 61, 71, 81, 91).getOrElse(stageIndex) { 0 }
 
-fun friendshipLevel(score: Int, language: AppLanguage): String = when (score.coerceIn(0, 100)) {
-    in 0..10 -> when (language) { AppLanguage.ENGLISH -> "Complete stranger"; AppLanguage.BANGLA -> "সম্পূর্ণ অপরিচিত"; AppLanguage.HINDI -> "बिल्कुल अजनबी" }
-    in 11..20 -> when (language) { AppLanguage.ENGLISH -> "Stranger"; AppLanguage.BANGLA -> "অপরিচিত"; AppLanguage.HINDI -> "अजनबी" }
-    in 21..30 -> when (language) { AppLanguage.ENGLISH -> "Acquaintance"; AppLanguage.BANGLA -> "পরিচিত"; AppLanguage.HINDI -> "जान-पहचान" }
-    in 31..40 -> when (language) { AppLanguage.ENGLISH -> "Casual friend"; AppLanguage.BANGLA -> "সাধারণ বন্ধু"; AppLanguage.HINDI -> "सामान्य दोस्त" }
-    in 41..50 -> when (language) { AppLanguage.ENGLISH -> "Friend"; AppLanguage.BANGLA -> "বন্ধু"; AppLanguage.HINDI -> "दोस्त" }
-    in 51..60 -> when (language) { AppLanguage.ENGLISH -> "Good friend"; AppLanguage.BANGLA -> "ভালো বন্ধু"; AppLanguage.HINDI -> "अच्छा दोस्त" }
-    in 61..70 -> when (language) { AppLanguage.ENGLISH -> "Close friend"; AppLanguage.BANGLA -> "ঘনিষ্ঠ বন্ধু"; AppLanguage.HINDI -> "करीबी दोस्त" }
-    in 71..80 -> when (language) { AppLanguage.ENGLISH -> "Trusted friend"; AppLanguage.BANGLA -> "বিশ্বস্ত বন্ধু"; AppLanguage.HINDI -> "भरोसेमंद दोस्त" }
-    in 81..90 -> when (language) { AppLanguage.ENGLISH -> "Very close friend"; AppLanguage.BANGLA -> "খুব ঘনিষ্ঠ বন্ধু"; AppLanguage.HINDI -> "बहुत करीबी दोस्त" }
-    else -> when (language) { AppLanguage.ENGLISH -> "Best friend"; AppLanguage.BANGLA -> "সবচেয়ে ভালো বন্ধু"; AppLanguage.HINDI -> "सबसे अच्छा दोस्त" }
-}
+fun friendshipLevel(score: Int, language: AppLanguage): String =
+    when (score.coerceIn(0, 100)) {
+        in 0..10 -> LocalizedText.FRIENDSHIP_LEVEL_UNKNOWN
+        in 11..20 -> LocalizedText.FRIENDSHIP_LEVEL_STRANGER
+        in 21..30 -> LocalizedText.FRIENDSHIP_LEVEL_ACQUAINTANCE
+        in 31..40 -> LocalizedText.FRIENDSHIP_LEVEL_CASUAL
+        in 41..50 -> LocalizedText.FRIENDSHIP_LEVEL_FRIEND
+        in 51..60 -> LocalizedText.FRIENDSHIP_LEVEL_GOOD
+        in 61..70 -> LocalizedText.FRIENDSHIP_LEVEL_CLOSE
+        in 71..80 -> LocalizedText.FRIENDSHIP_LEVEL_TRUSTED
+        in 81..90 -> LocalizedText.FRIENDSHIP_LEVEL_VERY_CLOSE
+        else -> LocalizedText.FRIENDSHIP_LEVEL_BEST
+    }.resolve(language)
 
-fun loveLevel(score: Int): String = when (score.coerceIn(0, 100)) {
-    in 0..10 -> "A spark is not there yet"
-    in 11..20 -> "Curious feelings"
-    in 21..30 -> "A gentle crush"
-    in 31..40 -> "Growing affection"
-    in 41..50 -> "Romantic interest"
-    in 51..60 -> "Strong affection"
-    in 61..70 -> "Deep feelings"
-    in 71..80 -> "Falling in love"
-    in 81..90 -> "Deeply in love"
-    else -> "Beloved"
-}
+fun loveLevel(score: Int, language: AppLanguage = AppLanguage.ENGLISH): String =
+    when (score.coerceIn(0, 100)) {
+        in 0..10 -> LocalizedText.LOVE_LEVEL_NOT_THERE
+        in 11..20 -> LocalizedText.LOVE_LEVEL_CURIOUS
+        in 21..30 -> LocalizedText.LOVE_LEVEL_CRUSH
+        in 31..40 -> LocalizedText.LOVE_LEVEL_GROWING
+        in 41..50 -> LocalizedText.LOVE_LEVEL_INTEREST
+        in 51..60 -> LocalizedText.LOVE_LEVEL_WARM
+        in 61..70 -> LocalizedText.LOVE_LEVEL_STRONG
+        in 71..80 -> LocalizedText.LOVE_LEVEL_DEEP
+        in 81..90 -> LocalizedText.LOVE_LEVEL_DEVOTED
+        else -> LocalizedText.LOVE_LEVEL_PROFOUND
+    }.resolve(language)
 
-/** Users under 13 cannot create an account. People and romance keep their own adult-only gates. */
+/** The app is intended for people aged 13 and older; restricted features enforce their own eligibility checks. */
 const val MINIMUM_ACCOUNT_AGE = 13
 
 /** Love meter and the romantic prompt ladder require both the user and the friend to be at least this age. */
@@ -831,7 +780,7 @@ fun accountAgeResult(age: String): AccountAgeResult {
 /** New friend profiles must be adults; legacy underage profiles remain readable but cannot be messaged. */
 fun friendAgeResult(age: String): AccountAgeResult {
     val years = profileAgeOrNull(age) ?: return if (age.isBlank()) AccountAgeResult.EMPTY else classifyUnusableAge(age)
-    if (years < MINIMUM_ACCOUNT_AGE) return AccountAgeResult.UNDER_MINIMUM
+    if (years < ROMANCE_MINIMUM_AGE) return AccountAgeResult.UNDER_MINIMUM
     return AccountAgeResult.VALID
 }
 

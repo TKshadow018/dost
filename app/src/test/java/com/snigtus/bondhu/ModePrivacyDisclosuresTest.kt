@@ -1,5 +1,6 @@
 package com.snigtus.dost
 
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -17,14 +18,14 @@ class ModePrivacyDisclosuresTest {
 
         assertTrue(explore.contains("OpenRouter"))
         assertTrue(explore.contains("1,095 days"))
-        assertTrue(explore.contains("server-verified 18+"))
+        assertTrue(explore.contains("server-issued 18+ age-assurance check"))
+        assertTrue(explore.contains("not independent proof of age"))
         assertTrue(explore.contains("AI characters are not real people"))
         assertTrue(explore.contains("optional attached images"))
         assertTrue(explore.contains("Dost is intended for ages 13 and older; age is not requested for general app access"))
         assertTrue(explore.contains("teen-safe AI is available"))
         assertTrue(explore.contains("Public People discovery"))
-        assertTrue(explore.contains("checked when publishing a public profile"))
-        assertTrue(explore.contains("server-verified 18+ eligibility"))
+        assertFalse(explore.contains("server-verified"))
         assertTrue(shield.contains("not end-to-end encrypted"))
         assertTrue(shield.contains("not sent to AI, analytics, product improvement, or testing"))
         assertTrue(shield.contains("until the owner requests deletion"))

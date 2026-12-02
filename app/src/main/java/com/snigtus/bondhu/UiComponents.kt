@@ -15,7 +15,8 @@ internal fun DostBackButton(language: AppLanguage, onBack: () -> Unit) {
                 AppLanguage.BANGLA -> "ফিরে যান"
                 AppLanguage.HINDI -> "वापस"
                 AppLanguage.ENGLISH -> "Back"
-            }
+
+                AppLanguage.JAPANESE, AppLanguage.URDU -> "Back"}
         )
     }
 }

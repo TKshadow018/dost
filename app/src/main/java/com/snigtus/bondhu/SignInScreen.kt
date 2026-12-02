@@ -248,11 +248,7 @@ fun SignInScreen(
                         LanguageFlagIcon(option, Modifier.size(width = 20.dp, height = 13.dp))
                         Spacer(Modifier.width(4.dp))
                         Text(
-                            when (option) {
-                                AppLanguage.ENGLISH -> "English"
-                                AppLanguage.BANGLA -> "বাংলা"
-                                AppLanguage.HINDI -> "हिन्दी"
-                            }
+                            option.nativeName
                         )
                     }
                 }

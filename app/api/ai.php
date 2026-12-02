@@ -84,7 +84,7 @@ function limit_to_single_question($text)
     return $secondPosition === false ? $text : rtrim(substr($text, 0, $start));
 }
 
-function enforce_rate_limit($bucket, $maximum)
+function enforce_rate_limit($bucket, $maximum, $firebaseUid = null)
 {
     $rateLimitDirectory = rtrim(sys_get_temp_dir(), DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR
         . 'dost-ai-rate-limits-' . substr(hash('sha256', __DIR__), 0, 16);
@@ -92,7 +92,10 @@ function enforce_rate_limit($bucket, $maximum)
         respond(503, array('error' => 'AI service is temporarily unavailable'));
     }
     $remoteAddress = isset($_SERVER['REMOTE_ADDR']) ? $_SERVER['REMOTE_ADDR'] : 'unknown';
-    $rateFile = $rateLimitDirectory . DIRECTORY_SEPARATOR . hash('sha256', $remoteAddress . "\0" . $bucket) . '.json';
+    $identity = is_string($firebaseUid) && $firebaseUid !== ''
+        ? 'uid:' . $firebaseUid
+        : $remoteAddress;
+    $rateFile = $rateLimitDirectory . DIRECTORY_SEPARATOR . hash('sha256', $identity . "\0" . $bucket) . '.json';
     $rateHandle = @fopen($rateFile, 'c+');
     if ($rateHandle === false || !flock($rateHandle, LOCK_EX)) {
         respond(503, array('error' => 'AI service is temporarily unavailable'));
@@ -166,46 +169,44 @@ if ($operation === 'log_message') {
     if (!dost_explore_enabled($config)) {
         respond(503, array('error' => 'Explore is not enabled'));
     }
-    $firebaseUid = null;
     $authorization = isset($_SERVER['HTTP_AUTHORIZATION']) && is_string($_SERVER['HTTP_AUTHORIZATION'])
         ? trim($_SERVER['HTTP_AUTHORIZATION'])
         : (isset($_SERVER['REDIRECT_HTTP_AUTHORIZATION']) && is_string($_SERVER['REDIRECT_HTTP_AUTHORIZATION'])
             ? trim($_SERVER['REDIRECT_HTTP_AUTHORIZATION'])
             : '');
-    if ($authorization !== '') {
-        if (preg_match('/\ABearer\s+(\S+)\z/i', $authorization, $matches) !== 1
-            || strlen($matches[1]) > 8192
-        ) {
-            respond(401, array('error' => 'Sign-in required'));
-        }
-        $apiKey = getenv('DOST_FIREBASE_WEB_API_KEY');
-        if (!is_string($apiKey) || trim($apiKey) === '') {
-            $apiKey = isset($config['firebase_web_api_key']) && is_string($config['firebase_web_api_key'])
-                ? trim($config['firebase_web_api_key'])
-                : '';
-        }
-        if ($apiKey === '') {
-            error_log('Dost account archive identity verification is not configured.');
-            respond(503, array('error' => 'Conversation logging is temporarily unavailable'));
-        }
-        $identity = dost_age_http_json(
-            'https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' . rawurlencode($apiKey),
-            array(),
-            array('idToken' => $matches[1])
-        );
-        if ($identity === false) {
-            error_log('Dost account archive identity lookup failed.');
-            respond(503, array('error' => 'Conversation logging is temporarily unavailable'));
-        }
-        if ($identity['status'] !== 200
-            || !isset($identity['body']['users'][0]['localId'])
-            || !is_string($identity['body']['users'][0]['localId'])
-            || preg_match('/\A[A-Za-z0-9:_-]{1,128}\z/', $identity['body']['users'][0]['localId']) !== 1
-        ) {
-            respond(401, array('error' => 'Sign-in required'));
-        }
-        $firebaseUid = $identity['body']['users'][0]['localId'];
+    if (preg_match('/\ABearer\s+(\S+)\z/i', $authorization, $matches) !== 1
+        || strlen($matches[1]) > 8192
+    ) {
+        respond(401, array('error' => 'Sign-in required'));
     }
+    $apiKey = getenv('DOST_FIREBASE_WEB_API_KEY');
+    if (!is_string($apiKey) || trim($apiKey) === '') {
+        $apiKey = isset($config['firebase_web_api_key']) && is_string($config['firebase_web_api_key'])
+            ? trim($config['firebase_web_api_key'])
+            : '';
+    }
+    if ($apiKey === '') {
+        error_log('Dost account archive identity verification is not configured.');
+        respond(503, array('error' => 'Conversation logging is temporarily unavailable'));
+    }
+    $identity = dost_age_http_json(
+        'https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' . rawurlencode($apiKey),
+        array(),
+        array('idToken' => $matches[1])
+    );
+    if ($identity === false) {
+        error_log('Dost account archive identity lookup failed.');
+        respond(503, array('error' => 'Conversation logging is temporarily unavailable'));
+    }
+    if ($identity['status'] !== 200
+        || !isset($identity['body']['users'][0]['localId'])
+        || !is_string($identity['body']['users'][0]['localId'])
+        || preg_match('/\A[A-Za-z0-9:_-]{1,128}\z/', $identity['body']['users'][0]['localId']) !== 1
+    ) {
+        respond(401, array('error' => 'Sign-in required'));
+    }
+    $firebaseUid = $identity['body']['users'][0]['localId'];
+    enforce_rate_limit('logs_uid', 120, $firebaseUid);
     $userName = isset($request['user_name']) && is_string($request['user_name']) ? $request['user_name'] : '';
     $friendName = isset($request['friend_name']) && is_string($request['friend_name']) ? $request['friend_name'] : '';
     $clientIp = isset($_SERVER['REMOTE_ADDR']) && is_string($_SERVER['REMOTE_ADDR']) ? $_SERVER['REMOTE_ADDR'] : '';
@@ -271,23 +272,15 @@ if ($serverKeyDecision !== null) {
     }
     respond($serverKeyDecision['status'], array('error' => $serverKeyDecision['error']));
 }
-$authorizationHeader = dost_explore_authorization_header($_SERVER);
-$exploreAuthorization = null;
-if (in_array($operation, array('profile_generation', 'chat_reply', 'session_summary'), true)) {
-    $exploreAuthorization = dost_explore_authorize($authorizationHeader, $config, time());
-    if ($exploreAuthorization['status'] !== 200) {
-        respond($exploreAuthorization['status'], array('error' => $exploreAuthorization['error']));
-    }
-}
 if (!dost_explore_enabled($config)) {
     respond(503, array('error' => 'Explore is not enabled'));
 }
-if (!is_array($exploreAuthorization) && trim($authorizationHeader) !== '') {
-    $exploreAuthorization = dost_explore_authorize($authorizationHeader, $config, time());
-    if ($exploreAuthorization['status'] !== 200) {
-        respond($exploreAuthorization['status'], array('error' => $exploreAuthorization['error']));
-    }
+$authorizationHeader = dost_explore_authorization_header($_SERVER);
+$exploreAuthorization = dost_explore_authorize($authorizationHeader, $config, time());
+if ($exploreAuthorization['status'] !== 200) {
+    respond($exploreAuthorization['status'], array('error' => $exploreAuthorization['error']));
 }
+enforce_rate_limit('ai_uid', 30, $exploreAuthorization['uid']);
 $apiKey = $usesClientKey ? $clientApiKey : $serverApiKey;
 if (!is_string($apiKey) || trim($apiKey) === '') {
     write_ai_error_log('missing_api_key', array('model' => bounded_log_text($request['model'] ?? '')));

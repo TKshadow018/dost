@@ -134,7 +134,8 @@ fun authErrorMessage(language: AppLanguage, code: String?): String {
         AppLanguage.BANGLA -> message.first
         AppLanguage.HINDI -> message.second
         AppLanguage.ENGLISH -> message.third
-    }
+
+        AppLanguage.JAPANESE, AppLanguage.URDU -> message.third}
 }
 
 fun Throwable.authErrorCode(): String? = when (this) {

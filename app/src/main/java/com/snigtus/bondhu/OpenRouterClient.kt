@@ -232,7 +232,7 @@ class OpenRouterClient(
             $profileContext
             Current date and time for the user: $userDateTime (time zone: $userTimeZoneId). Current date and time for you: $friendDateTime (time zone: ${friend.timeZoneId}). Use the relevant clock for relative dates and schedules, distinguish the user's time from yours, and do not imply access to live events beyond this context.
             ${relationshipStatePrompt(friendshipScore, loveScore, userAge, friend.age)}
-            Reply in ${when (language) { AppLanguage.BANGLA -> "Bangla"; AppLanguage.HINDI -> "Hindi"; AppLanguage.ENGLISH -> "English" }}. Stay in character, never claim to be a real person, and answer naturally.
+            Reply in ${language.aiLanguageName}. Stay in character, never claim to be a real person, and answer naturally.
             Per-friend structured profile name: ${structuredUserProfile.name.ifBlank { "not provided" }}.
             Core profile facts (always include as durable context when relevant):
             ${coreProfileContext.ifBlank { "No core profile facts saved." }}
@@ -280,11 +280,7 @@ class OpenRouterClient(
             put("friend_age", friend.age)
             put("friend_kind", if (friend.catalogId.isBlank()) "custom" else "catalog")
             if (friend.catalogId.isNotBlank()) put("catalog_id", friend.catalogId)
-            put("chat_language", when (language) {
-                AppLanguage.BANGLA -> "bn"
-                AppLanguage.HINDI -> "hi"
-                AppLanguage.ENGLISH -> "en"
-            })
+            put("chat_language", language.storageCode)
             put("model", model)
             put("messages", messages)
             put("temperature", 0.8)
@@ -313,7 +309,7 @@ class OpenRouterClient(
     private fun requestProfile(model: String, apiKey: String, name: String, age: String, gender: String, personality: String, language: AppLanguage, firebaseIdToken: String, friendId: String?, installationId: String?): FriendProfile {
         check(superSecureSessionAllowsAi()) { "AI is unavailable in Shield." }
         val system = """
-            Create a complete fictional friend character for a social chat app. The user provided this personality and it must remain consistent: $personality. Never imply this is a real person and never use real private data. Invent plausible, internally consistent details located somewhere in Bangladesh. Reply in ${when (language) { AppLanguage.BANGLA -> "Bangla"; AppLanguage.HINDI -> "Hindi"; AppLanguage.ENGLISH -> "English" }}.
+            Create a complete fictional friend character for a social chat app. The user provided this personality and it must remain consistent: $personality. Never imply this is a real person and never use real private data. Invent plausible, internally consistent details located somewhere in Bangladesh. Reply in ${language.aiLanguageName}.
             Return only valid JSON with these exact string fields: personality, interests, family, familyMembers, familyActivities, financialCondition, address, height, weight, facialFeatures, bodyFeatures, conversationStyle.
             Include family, what the family members do, personality, interests, a modest non-stereotyping financial description, a fictional Bangladesh address, height, weight, facial features, body features, and conversation style. Keep details friendly and suitable for ongoing conversation. Do not create secrets, criminal history, medical diagnoses, or sexual content.${profileRomanceClause(age)}
         """.trimIndent()
@@ -347,7 +343,7 @@ class OpenRouterClient(
         val transcript = summaryMessages(messages).joinToString("\n") { message ->
             "${if (message.role == "user") "User" else friend.name}: ${message.content}"
         }
-        val system = "Summarize this complete conversation in ${when (language) { AppLanguage.BANGLA -> "Bangla"; AppLanguage.HINDI -> "Hindi"; AppLanguage.ENGLISH -> "English" }}. Preserve important topics, decisions, emotions, plans, and explicitly stated personal details. Do not infer or invent facts. Return only the summary."
+        val system = "Summarize this complete conversation in ${language.aiLanguageName}. Preserve important topics, decisions, emotions, plans, and explicitly stated personal details. Do not infer or invent facts. Return only the summary."
         val requestMessages = JSONArray().apply {
             put(JSONObject().apply { put("role", "system"); put("content", system) })
             put(JSONObject().apply { put("role", "user"); put("content", transcript) })

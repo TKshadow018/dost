@@ -111,9 +111,9 @@ internal fun PremiumScreen(
                         )
                         Text(premiumText(
                             language,
-                            "Choose an optional plan for each mode. Explore Plus, Dost Plus, and Shield owner plans require verified 18+ eligibility. Invited Shield members may be 13 or older. Cipher is available to teens.",
-                            "প্রতিটি মোডের জন্য ঐচ্ছিক প্ল্যান বেছে নিন। Explore Plus, Dost Plus এবং Shield মালিকের প্ল্যানের জন্য যাচাইকৃত ১৮+ যোগ্যতা দরকার। আমন্ত্রিত Shield সদস্যদের বয়স ১৩ বা তার বেশি হতে পারে। কিশোরদের জন্য Cipher উপলভ্য।",
-                            "हर मोड के लिए वैकल्पिक प्लान चुनें। Explore Plus, Dost Plus और Shield मालिक प्लान के लिए सत्यापित 18+ पात्रता चाहिए। आमंत्रित Shield सदस्य 13 वर्ष या उससे अधिक आयु के हो सकते हैं। Cipher किशोरों के लिए उपलब्ध है।"
+                            "Choose an optional plan for each mode. Explore Plus, Dost Plus, and Shield owner plans require a server-issued 18+ age-assurance check, not independent proof of age. Invited Shield members may be 13 or older. Cipher is unavailable in this build.",
+                            "প্রতিটি মোডের জন্য ঐচ্ছিক প্ল্যান বেছে নিন। Explore Plus, Dost Plus এবং Shield মালিকের প্ল্যানের জন্য সার্ভার-প্রদত্ত ১৮+ বয়স-যোগ্যতার দাবি লাগে, যা বয়সের স্বাধীন প্রমাণ নয়। আমন্ত্রিত Shield সদস্যদের বয়স ১৩ বা তার বেশি হতে পারে। এই বিল্ডে Cipher ব্যবহার করা যাচ্ছে না।",
+                            "हर मोड के लिए वैकल्पिक प्लान चुनें। Explore Plus, Dost Plus और Shield मालिक प्लान के लिए सर्वर द्वारा जारी 18+ आयु-पात्रता दावा चाहिए; यह उम्र का स्वतंत्र प्रमाण नहीं है। आमंत्रित Shield सदस्य 13 वर्ष या उससे अधिक आयु के हो सकते हैं। इस बिल्ड में Cipher उपलब्ध नहीं है।"
                         ))
                         if (BuildConfig.DOST_CIPHER_ENABLED && state.isCipher) {
                             Text(premiumText(
@@ -262,7 +262,8 @@ private fun premiumText(language: AppLanguage, english: String, bangla: String, 
         AppLanguage.ENGLISH -> english
         AppLanguage.BANGLA -> bangla
         AppLanguage.HINDI -> hindi
-    }
+
+        AppLanguage.JAPANESE, AppLanguage.URDU -> english}
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this

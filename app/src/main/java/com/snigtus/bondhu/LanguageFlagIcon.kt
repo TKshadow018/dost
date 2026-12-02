@@ -18,6 +18,8 @@ internal fun LanguageFlagIcon(
         AppLanguage.ENGLISH -> R.drawable.flag_united_kingdom
         AppLanguage.BANGLA -> R.drawable.flag_bangladesh
         AppLanguage.HINDI -> R.drawable.flag_india
+        AppLanguage.JAPANESE -> R.drawable.flag_japan
+        AppLanguage.URDU -> R.drawable.flag_pakistan
     }
     Image(
         painter = painterResource(flag),

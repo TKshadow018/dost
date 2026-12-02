@@ -420,7 +420,8 @@ object ConversationManager {
         AppLanguage.BANGLA -> "দুঃখিত, এই মুহূর্তে উত্তর দিতে পারছি না। একটু পরে আবার চেষ্টা করো।"
         AppLanguage.HINDI -> "माफ़ कीजिए, अभी जवाब नहीं दे पा रहा हूँ। कृपया थोड़ी देर बाद फिर कोशिश करें।"
         AppLanguage.ENGLISH -> "Sorry, I couldn't reply just now. Please try again in a moment."
-    }
+
+        AppLanguage.JAPANESE, AppLanguage.URDU -> "Sorry, I couldn't reply just now. Please try again in a moment."}
 
     private fun failureReply(error: Throwable, language: AppLanguage): String {
         var current: Throwable? = error
@@ -435,19 +436,22 @@ object ConversationManager {
         AppLanguage.BANGLA -> "অ্যাপটি আপডেট করুন, অথবা ফোনের তারিখ ও সময় অটোমেটিক রাখুন। নিজের OpenRouter কী দিলে চ্যাট চলবে।"
         AppLanguage.HINDI -> "ऐप अपडेट करें, या फ़ोन की तारीख और समय अपने आप सेट रखें। अपनी OpenRouter कुंजी डालने पर चैट चलती रहेगी।"
         AppLanguage.ENGLISH -> "Update the app, or set the phone's date and time to automatic. Chat still works if you enter your own OpenRouter key."
-    }
+
+        AppLanguage.JAPANESE, AppLanguage.URDU -> "Update the app, or set the phone's date and time to automatic. Chat still works if you enter your own OpenRouter key."}
 
     private fun unreadableReply(language: AppLanguage): String = when (language) {
         AppLanguage.BANGLA -> "এই উত্তরটি পড়া যায়নি। অন্য উত্তর চাইতে নিচের “আবার চেষ্টা করুন” চাপুন।"
         AppLanguage.HINDI -> "यह जवाब पढ़ा नहीं जा सका। दूसरा जवाब पाने के लिए नीचे “फिर कोशिश करें” दबाएँ।"
         AppLanguage.ENGLISH -> "I couldn't read that reply. Tap Try again below to request another response."
-    }
+
+        AppLanguage.JAPANESE, AppLanguage.URDU -> "I couldn't read that reply. Tap Try again below to request another response."}
 
     private fun connectionIssueReply(language: AppLanguage): String = when (language) {
         AppLanguage.BANGLA -> "এই মুহূর্তে সংযোগে সমস্যা হচ্ছে। কিছুক্ষণ পর আবার চেষ্টা করলে আমি উত্তর দেব।"
         AppLanguage.HINDI -> "अभी कनेक्शन में समस्या है। थोड़ी देर बाद फिर कोशिश करें, मैं जवाब दे दूँगा।"
         AppLanguage.ENGLISH -> "I'm having connection trouble right now. Try again in a little while and I'll reply."
-    }
+
+        AppLanguage.JAPANESE, AppLanguage.URDU -> "I'm having connection trouble right now. Try again in a little while and I'll reply."}
 
     private fun typingDelayMillis(): Long = 700L + java.util.concurrent.ThreadLocalRandom.current().nextLong(1_300L)
 

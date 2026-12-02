@@ -237,7 +237,8 @@ internal fun ChatScreen(
                                         AppLanguage.BANGLA -> "বন্ধুর প্রোফাইল"
                                         AppLanguage.HINDI -> "दोस्त की प्रोफ़ाइल"
                                         AppLanguage.ENGLISH -> "Friend profile"
-                                    })
+
+                                        AppLanguage.JAPANESE, AppLanguage.URDU -> "Friend profile"})
                                 },
                                 onClick = { showChatMenu = false; onFriendProfile() }
                             )
@@ -253,7 +254,8 @@ internal fun ChatScreen(
                                         AppLanguage.BANGLA -> "অনুস্মারক যোগ করুন"
                                         AppLanguage.HINDI -> "रिमाइंडर जोड़ें"
                                         AppLanguage.ENGLISH -> "Add a reminder"
-                                    })
+
+                                        AppLanguage.JAPANESE, AppLanguage.URDU -> "Add a reminder"})
                                 },
                                 onClick = {
                                     showChatMenu = false
@@ -279,7 +281,8 @@ internal fun ChatScreen(
                                         AppLanguage.BANGLA -> "সংরক্ষিত স্মৃতি পরিচালনা করুন"
                                         AppLanguage.HINDI -> "सहेजी गई यादें प्रबंधित करें"
                                         AppLanguage.ENGLISH -> "Manage saved memories"
-                                    })
+
+                                        AppLanguage.JAPANESE, AppLanguage.URDU -> "Manage saved memories"})
                                 },
                                 onClick = { showChatMenu = false; onOpenMemories() }
                             )
@@ -369,7 +372,8 @@ internal fun ChatScreen(
                                     AppLanguage.BANGLA -> "চলো ${topic.title} নিয়ে আরও কথা বলি।"
                                     AppLanguage.HINDI -> "चलो ${topic.title} के बारे में और बात करें।"
                                     AppLanguage.ENGLISH -> "Let's talk more about ${topic.title}."
-                                }
+
+                                    AppLanguage.JAPANESE, AppLanguage.URDU -> "Let's talk more about ${topic.title}."}
                                 onDraftChange(draft)
                             },
                             label = { Text(topic.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }
@@ -389,7 +393,8 @@ internal fun ChatScreen(
                                     AppLanguage.BANGLA -> "চলো আমাদের ${ritual.title} আবার করি। ${ritual.detail}".trim()
                                     AppLanguage.HINDI -> "चलो अपना ${ritual.title} फिर से करें। ${ritual.detail}".trim()
                                     AppLanguage.ENGLISH -> "Let's continue our ${ritual.title}. ${ritual.detail}".trim()
-                                }
+
+                                    AppLanguage.JAPANESE, AppLanguage.URDU -> "Let's continue our ${ritual.title}. ${ritual.detail}".trim()}
                                 onDraftChange(draft)
                             },
                             label = {
@@ -838,7 +843,8 @@ internal fun ChatScreen(
                     AppLanguage.BANGLA -> "এই বন্ধুর জন্য স্মৃতি সংরক্ষণ করবেন?"
                     AppLanguage.HINDI -> "इस दोस्त के लिए याद सेव करें?"
                     AppLanguage.ENGLISH -> "Remember this for ${friend.name}?"
-                })
+
+                    AppLanguage.JAPANESE, AppLanguage.URDU -> "Remember this for ${friend.name}?"})
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -846,7 +852,8 @@ internal fun ChatScreen(
                         AppLanguage.BANGLA -> "এটি শুধু এই বন্ধুর স্মৃতিতে সংরক্ষিত হবে। চাইলে লেখাটি ছোট করে নিন।"
                         AppLanguage.HINDI -> "यह केवल इसी दोस्त की यादों में सेव होगा। चाहें तो इसे छोटा करें।"
                         AppLanguage.ENGLISH -> "This is saved only to this friend's memories. You can shorten it first."
-                    }, style = MaterialTheme.typography.bodySmall)
+
+                        AppLanguage.JAPANESE, AppLanguage.URDU -> "This is saved only to this friend's memories. You can shorten it first."}, style = MaterialTheme.typography.bodySmall)
                     OutlinedTextField(
                         value = fact,
                         onValueChange = { if (it.length <= 500) fact = it },
@@ -854,7 +861,8 @@ internal fun ChatScreen(
                             AppLanguage.BANGLA -> "স্মৃতি"
                             AppLanguage.HINDI -> "याद"
                             AppLanguage.ENGLISH -> "Memory"
-                        }) },
+
+                            AppLanguage.JAPANESE, AppLanguage.URDU -> "Memory"}) },
                         modifier = Modifier.fillMaxWidth(),
                         minLines = 2,
                         supportingText = { Text("${fact.length}/500") }
@@ -879,7 +887,8 @@ internal fun ChatScreen(
                         AppLanguage.BANGLA -> "সংরক্ষণ"
                         AppLanguage.HINDI -> "सेव करें"
                         AppLanguage.ENGLISH -> "Save"
-                    })
+
+                        AppLanguage.JAPANESE, AppLanguage.URDU -> "Save"})
                 }
             },
             dismissButton = {
@@ -917,7 +926,8 @@ private fun FriendInfoDialog(
                             AppLanguage.BANGLA -> "এটি একটি কাল্পনিক AI চরিত্র। উত্তর AI তৈরি করে এবং ভুল হতে পারে।"
                             AppLanguage.HINDI -> "यह एक काल्पनिक AI पात्र है। जवाब AI बनाता है और गलत हो सकते हैं।"
                             AppLanguage.ENGLISH -> "This is a fictional AI character. Replies are generated by AI and may be inaccurate."
-                        },
+
+                            AppLanguage.JAPANESE, AppLanguage.URDU -> "This is a fictional AI character. Replies are generated by AI and may be inaccurate."},
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onTertiaryContainer
@@ -951,7 +961,7 @@ private fun FriendInfoDialog(
                     chatLabel(language, "Love", "ভালোবাসা", "प्यार") to when {
                         !romanceAllowed(userAge, friend.age) -> chatLabel(language, "Off", "বন্ধ", "बंद")
                         friend.friendshipScore <= 70 -> chatLabel(language, "Locked", "লক করা", "लॉक")
-                        else -> "${loveLevel(friend.loveScore)} (${friend.loveScore}/100)"
+                        else -> "${loveLevel(friend.loveScore, language)} (${friend.loveScore}/100)"
                     }
                 ).forEach { (label, value) ->
                     if (value.isNotBlank()) Text("$label: $value", style = MaterialTheme.typography.bodyMedium)
@@ -985,39 +995,15 @@ private fun ChatLanguageDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(chatLabel(language, "AI chat language", "AI চ্যাটের ভাষা", "AI चैट की भाषा")) },
+        title = { Text(LocalizedText.AI_CHAT_LANGUAGE_TITLE.resolve(language)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    chatLabel(
-                        language,
-                        "Applies to all AI chats. App menus keep your app language.",
-                        "সব AI চ্যাটে এই ভাষা প্রযোজ্য। অ্যাপের মেনু অ্যাপের ভাষাতেই থাকবে।",
-                        "यह सभी AI चैट पर लागू होती है। ऐप के मेनू ऐप की भाषा में ही रहेंगे।"
-                    ),
+                    LocalizedText.AI_CHAT_LANGUAGE_HELP.resolve(language),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                listOf(
-                    AppLanguage.ENGLISH to "English",
-                    AppLanguage.BANGLA to "বাংলা",
-                    AppLanguage.HINDI to "हिन्दी"
-                ).forEach { (option, label) ->
-                    FilterChip(
-                        selected = selectedLanguage == option,
-                        onClick = { onSelect(option) },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                LanguageFlagIcon(option, Modifier.size(width = 20.dp, height = 13.dp))
-                                Text(label)
-                            }
-                        }
-                    )
-                }
+                AppLanguageSelector(selected = selectedLanguage, onSelect = onSelect)
             }
         },
         confirmButton = {
@@ -1194,11 +1180,13 @@ private fun SessionSummariesDialog(summaries: List<SessionSummary>, language: Ap
     val formatter = DateTimeFormatter.ofPattern("MMM d, yyyy · HH:mm", chatLocale(language))
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(when (language) { AppLanguage.BANGLA -> "আগের সেশনের সারাংশ"; AppLanguage.HINDI -> "पिछले सत्रों का सारांश"; AppLanguage.ENGLISH -> "Previous session summaries" }) },
+        title = { Text(when (language) { AppLanguage.BANGLA -> "আগের সেশনের সারাংশ"; AppLanguage.HINDI -> "पिछले सत्रों का सारांश"; AppLanguage.ENGLISH -> "Previous session summaries"
+            AppLanguage.JAPANESE, AppLanguage.URDU -> "Previous session summaries"}) },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (summaries.isEmpty()) {
-                    Text(when (language) { AppLanguage.BANGLA -> "এখনও কোনো সেশন শেষ হয়নি"; AppLanguage.HINDI -> "अभी तक कोई सत्र समाप्त नहीं हुआ"; AppLanguage.ENGLISH -> "No sessions have ended yet" })
+                    Text(when (language) { AppLanguage.BANGLA -> "এখনও কোনো সেশন শেষ হয়নি"; AppLanguage.HINDI -> "अभी तक कोई सत्र समाप्त नहीं हुआ"; AppLanguage.ENGLISH -> "No sessions have ended yet"
+                        AppLanguage.JAPANESE, AppLanguage.URDU -> "No sessions have ended yet"})
                 } else summaries.forEach { summary ->
                     val endedAt = Instant.ofEpochMilli(summary.endedAtMillis).atZone(ZoneId.systemDefault())
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1260,7 +1248,8 @@ private fun MessageBubble(
                         AppLanguage.BANGLA -> "এই কথা মনে রাখুন"
                         AppLanguage.HINDI -> "इसे याद रखें"
                         AppLanguage.ENGLISH -> "Remember this"
-                    },
+
+                        AppLanguage.JAPANESE, AppLanguage.URDU -> "Remember this"},
                     onRemember
                 )
             )
@@ -1326,13 +1315,15 @@ private fun chatLabel(language: AppLanguage, english: String, bangla: String, hi
     AppLanguage.BANGLA -> bangla
     AppLanguage.HINDI -> hindi
     AppLanguage.ENGLISH -> english
-}
+
+    AppLanguage.JAPANESE, AppLanguage.URDU -> english}
 
 private fun chatLocale(language: AppLanguage): java.util.Locale = when (language) {
     AppLanguage.BANGLA -> java.util.Locale.forLanguageTag("bn")
     AppLanguage.HINDI -> java.util.Locale.forLanguageTag("hi")
     AppLanguage.ENGLISH -> java.util.Locale.ENGLISH
-}
+
+    AppLanguage.JAPANESE, AppLanguage.URDU -> java.util.Locale.ENGLISH}
 
 private fun storeChatImage(context: Context, uri: Uri): String {
     val resolver = context.contentResolver
@@ -1425,7 +1416,8 @@ private fun ThinkingBubble(friendName: String, language: AppLanguage) {
                 AppLanguage.BANGLA -> "$friendName ভাবছে..."
                 AppLanguage.HINDI -> "$friendName सोच रहा है..."
                 AppLanguage.ENGLISH -> "$friendName is thinking..."
-            },
+
+                AppLanguage.JAPANESE, AppLanguage.URDU -> "$friendName is thinking..."},
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
             style = MaterialTheme.typography.bodyMedium
         )
@@ -1448,17 +1440,20 @@ private fun RelationshipMeters(friend: Friend, language: AppLanguage, userAge: S
                 AppLanguage.BANGLA -> "ভালোবাসা: বন্ধ (তুমি এবং এই বন্ধু দুজনেই ১৮ বা তার বেশি হলে তবেই)"
                 AppLanguage.HINDI -> "प्यार: बंद (सिर्फ़ तब, जब आप और यह दोस्त दोनों 18 या उससे बड़े हों)"
                 AppLanguage.ENGLISH -> "Love: off (only if you and this friend are both 18 or older)"
-            }
+
+                AppLanguage.JAPANESE, AppLanguage.URDU -> "Love: off (only if you and this friend are both 18 or older)"}
             loveUnlocked -> when (language) {
-                AppLanguage.BANGLA -> "ভালোবাসা: ${loveLevel(friend.loveScore)} (${friend.loveScore}/100)"
-                AppLanguage.HINDI -> "प्यार: ${loveLevel(friend.loveScore)} (${friend.loveScore}/100)"
-                AppLanguage.ENGLISH -> "Love: ${loveLevel(friend.loveScore)} (${friend.loveScore}/100)"
-            }
+                AppLanguage.BANGLA -> "ভালোবাসা: ${loveLevel(friend.loveScore, language)} (${friend.loveScore}/100)"
+                AppLanguage.HINDI -> "प्यार: ${loveLevel(friend.loveScore, language)} (${friend.loveScore}/100)"
+                AppLanguage.ENGLISH -> "Love: ${loveLevel(friend.loveScore, language)} (${friend.loveScore}/100)"
+
+                AppLanguage.JAPANESE, AppLanguage.URDU -> "Love: ${loveLevel(friend.loveScore, language)} (${friend.loveScore}/100)"}
             else -> when (language) {
                 AppLanguage.BANGLA -> "ভালোবাসা: বন্ধ (বন্ধুত্ব ৭১-এর বেশি হলে খুলবে)"
                 AppLanguage.HINDI -> "प्यार: बंद (दोस्ती 70 से ऊपर होने पर खुलेगा)"
                 AppLanguage.ENGLISH -> "Love: locked (unlocks above 70 friendship)"
-            }
+
+                AppLanguage.JAPANESE, AppLanguage.URDU -> "Love: locked (unlocks above 70 friendship)"}
         }, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (loveUnlocked) LinearProgressIndicator(progress = { friend.loveScore / 100f }, modifier = Modifier.fillMaxWidth().height(3.dp))
     }

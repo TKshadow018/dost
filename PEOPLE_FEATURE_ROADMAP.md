@@ -19,10 +19,10 @@ The app already has a first, minimal real-person experience:
 - Profile owners can also opt into **Mutual match first**: an interest request remains pending until the recipient accepts it, and only then can the chat open. Existing contact preferences remain unchanged.
 - Chat text is stored in Firestore and displayed live while the chat screen is open.
 - One-to-one audio and video calls use WebRTC media with Firestore signaling, FCM incoming-call alerts, and short-lived TURN credentials from the Hostinger API. The Android implementation still requires service deployment, TURN provisioning, Firestore TTL configuration, and device testing before release.
-- Users can block or report a person. Reports are restricted to Firebase project administrators and have a manual 72-hour review target, a support-email appeal path, and emergency-services guidance; there is no in-app moderation dashboard or automated report notification.
-- The app is for ages 13 and older. Signup asks for birth month and year; under-13 users are blocked locally before account creation. Play Age Signals can block a shared age range below 13 but does not gate teens from the app. Explore Plus and services that bundle it remain 18+.
+- Users can block or report a person. Reports are restricted to Firebase project administrators and have a documented manual Firestore Console review workflow, a support-email appeal path, and emergency-services guidance; there is no in-app moderation dashboard or automated report notification.
+- The app is intended for ages 13 and older and shows a non-blocking age notice; general signup does not collect age or block under-13 users locally. Circle cohort assignment requires age 13+, while adult-only People and paid features retain server-backed eligibility checks. Play Age Signals is an age-range signal, not proof of identity.
 - Firestore People profile rules accept adult age bands and the `adult` cohort only, deny reads of legacy under-18 People profiles and chats, and require the server-issued `dostAgeCohort == adult` claim plus an unexpired eligibility claim. Before opening People, the app binds the Firebase UID and eligibility result to a Play Integrity Standard token; the Hostinger API validates it and refreshes the claim for six hours. Teens do not use People discovery or stranger chat.
-- Real-person text chats support optional generic FCM message alerts, off by default, when the notification endpoint is deployed and configured. Sender-facing read receipts, typing indicators, online status, group conversations, media messages, and in-app social-chat deletion are not available. Voice notes are not planned.
+- Real-person text chats support generic FCM message alerts, on by default after sign-in rationale and Android notification permission, when the notification endpoint is deployed and configured. Sender-facing read receipts, typing indicators, online status, group conversations, media messages, and in-app social-chat deletion are not available. Voice notes are not planned.
 - People chat history uses a bounded 500-message live listener with on-demand older pages. Search covers messages currently loaded on the device; load older pages to search further back. Passed discovery profiles persist for up to 90 days and can be cleared with **Start over**.
 - Current Firestore collections, rules, and indexes are described in [FIRESTORE_SETUP.md](./FIRESTORE_SETUP.md), [firestore.rules](./firestore.rules), and [firestore.indexes.json](./firestore.indexes.json).
 - Current data practices are described in [the privacy policy](./app/api/privacy-policy.txt).
@@ -31,7 +31,7 @@ The app already has a first, minimal real-person experience:
 
 1. **Separate AI and human conversations.** Keep separate models, screens, storage paths, notifications, exports, retention, and privacy disclosures.
 2. **Privacy by default.** A profile is private until published. Never publish email, exact age, exact location, Firebase UID, or contact details. Ask separately before uploading each photo or sharing optional profile fields.
-3. **Age safety before growth.** The app is rated 13+; users under 13 are excluded and teens may use age-appropriate app features. People discovery/chat and Explore Plus remain adults-only. Play Age Signals is an age-band source, not a whole-app blocker; server claims and eligibility checks must protect restricted features. Do not describe Play Age Signals or a birth-month/year entry as proof of age.
+3. **Age safety before growth.** The app is intended for ages 13+ and shows a non-blocking notice; general app access does not use a local under-13 gate. Teens may use age-appropriate app features, while People discovery/chat and Explore Plus remain adults-only. Play Age Signals is an age-band source, not a whole-app blocker; server claims and eligibility checks must protect restricted features. Describe these controls as age assurance, not proof of identity.
 4. **Control unwanted contact.** Profile preferences can now allow everyone, require requests, or disable new chats; requests support accept, ignore, block, and report. Trusted account-level rate limits and report-response operations are still required before increasing discovery traffic.
 5. **Explicit retention and deletion.** Every new data type needs a stated purpose, retention period, user deletion behavior, and administrative cleanup path.
 6. **Secure server-authoritative actions.** Clients must not be trusted to assert moderation state, age eligibility, message delivery, or privileged group roles.
@@ -58,10 +58,10 @@ These are approved targets for implementation, not claims about features already
 
 **Priority: P0; prerequisite for broad public discovery**
 
-- [x] Decide and document the 13+ app policy, under-13 signup block, adult-only People eligibility, and Play Age Signals behavior.
+- [x] Document the 13+ intended audience, non-blocking notice, adult-only People eligibility, and Play Age Signals behavior.
 - [x] Replace client-controlled age-cohort assertions with a server-issued, six-hour eligibility claim. The Hostinger endpoint verifies the Firebase identity and Play Integrity request before updating custom claims; Firestore rules enforce claim presence and expiry.
 - [x] Review the discovery query and rules with Firestore Emulator tests, including missing/expired eligibility claims, adversarial cohort changes, cross-user access, blocked chats, forged participant snapshots, and sends after a block. These controls bind eligibility to a genuine Play-installed app, but do not independently verify the source of the Play Age Signals range.
-- [x] Define report handling: Firebase project administrators review manually within a 72-hour target; reports do not trigger automatic suspension or profile hiding; users may appeal actions through the published support email; reports are not emergency support and immediate danger should be directed to local emergency services.
+- [x] Define report handling: Firebase project administrators review manually through the documented Firestore Console workflow; reports do not trigger automatic suspension or profile hiding; users may appeal actions through the published support email; reports are not emergency support and immediate danger should be directed to local emergency services. No response-time guarantee is made.
 - [ ] Add spam and abuse controls: account-level send limits, new-account restrictions, discovery throttles, duplicate-chat prevention, and abuse monitoring.
 - [ ] Publish clear Community Guidelines, Terms of Service, privacy disclosures, social-content retention rules, and support/contact route.
 - [ ] Add an operational process for removing abusive profiles, chats, uploaded media, and accounts.
@@ -87,7 +87,7 @@ These are approved targets for implementation, not claims about features already
 - [x] Handle offline sending and reconnect/retry without duplicate messages, using stable client-generated message IDs.
 - [ ] Add typing indicators and online/last-seen status only as opt-in settings, with an explicit "hide my status" option.
 - [x] Add People conversation text search over loaded history, on-demand older-page loading, and clear navigation between People chats and AI chats.
-- [x] Ask before enabling People message notifications and keep them off by default; Android notification permission is also required.
+- [x] Explain Circle message notifications after sign-in, request Android notification permission, and let users disable them in People settings.
 
 **Exit criteria**
 

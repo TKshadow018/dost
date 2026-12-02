@@ -18,7 +18,7 @@ Dost is an Android app for chatting with fictional AI friends and, in configured
 ## Getting started
 
 1. Sign in or create an account. Depending on the installed build, you can use email and password or Google sign-in. Email verification and password reset are available for email accounts.
-2. Registration asks for your name and gender. Dost is intended for people 13 and older; age is not requested for general app access. Adult-only features, including public People discovery and Explore Plus, request age information when opened and require server-verified 18+ eligibility.
+2. Registration asks for your name and gender. Dost is intended for people 13 and older; age is not requested for general app access. Adult-only features, including public People discovery and Explore Plus, request age information when opened and require a server-issued 18+ age-assurance claim, not independent proof of age.
 3. Create a first custom friend, or skip that step and add friends later from Home.
 4. Open a friend and start chatting. Some friends have a greeting ready when you first open a conversation.
 

@@ -34,9 +34,9 @@ class FirebaseAuthRepository(context: Context) {
     val currentAccount: AuthAccount?
         get() = auth?.currentUser?.toAuthAccount()
 
-    suspend fun currentCircleAgeCohort(): String {
+    suspend fun currentCircleAgeCohort(forceRefresh: Boolean = false): String {
         val user = auth?.currentUser ?: return "unverified"
-        val cohort = user.getIdToken(false).awaitTask().claims["dostAgeCohort"] as? String
+        val cohort = user.getIdToken(forceRefresh).awaitTask().claims["dostAgeCohort"] as? String
         return when (cohort) {
             "teen", "adult" -> cohort
             null, CIRCLE_COHORT_UNVERIFIED -> CIRCLE_COHORT_UNVERIFIED
@@ -223,7 +223,8 @@ fun authenticationAccountMismatchText(language: AppLanguage): String = when (lan
     AppLanguage.BANGLA -> "এই ডিভাইসের তথ্য অন্য একটি অ্যাকাউন্টের। আগের অ্যাকাউন্টে লগ ইন করুন—তোমার চ্যাট এখানেই আছে।"
     AppLanguage.HINDI -> "इस डिवाइस का डेटा दूसरे खाते से जुड़ा है। उसी खाते से लॉग इन करें—आपकी चैट यहीं सुरक्षित है।"
     AppLanguage.ENGLISH -> "This device’s data belongs to another account. Sign in with that account; your local chats are still here."
-}
+
+    AppLanguage.JAPANESE, AppLanguage.URDU -> "This device’s data belongs to another account. Sign in with that account; your local chats are still here."}
 
 fun authenticationErrorText(language: AppLanguage, error: Throwable): String {
     val code = (error as? FirebaseAuthException)?.errorCode.orEmpty()
@@ -276,7 +277,8 @@ fun authenticationErrorText(language: AppLanguage, error: Throwable): String {
         AppLanguage.BANGLA -> bangla
         AppLanguage.HINDI -> hindi
         AppLanguage.ENGLISH -> english
-    }
+
+        AppLanguage.JAPANESE, AppLanguage.URDU -> english}
 }
 
 private suspend fun <T> Task<T>.awaitTask(): T = suspendCancellableCoroutine { continuation ->

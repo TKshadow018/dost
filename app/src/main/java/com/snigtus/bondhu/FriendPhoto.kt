@@ -32,9 +32,10 @@ fun FriendPhoto(photoUri: String, fallback: String, modifier: Modifier = Modifie
         modifier = modifier.background(MaterialTheme.colorScheme.primary),
         contentAlignment = Alignment.Center
     ) {
-        if (bitmap != null) {
+        val loadedBitmap = bitmap
+        if (loadedBitmap != null) {
             Image(
-                bitmap = bitmap!!.asImageBitmap(),
+                bitmap = loadedBitmap.asImageBitmap(),
                 contentDescription = "$fallback photo",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()

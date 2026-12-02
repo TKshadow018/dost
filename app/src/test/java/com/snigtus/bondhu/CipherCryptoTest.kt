@@ -14,14 +14,14 @@ class CipherCryptoTest {
         val output = CipherCrypto.argon2id(
             password = ByteArray(32) { 1 },
             salt = ByteArray(16) { 2 },
-            memoryKiB = 65_536,
+            memoryKiB = 32,
             iterations = 3,
             parallelism = 4,
             secret = ByteArray(8) { 3 },
             additional = ByteArray(12) { 4 }
         )
         assertEquals(
-            "c814d9d1dc7f37aa13f0d77f2494bda1c8de6b016dd388d29952a4c4672b6ce8",
+            "0d640df58d78766c08c037a34a8b53c9d01ef0452d75b65eb52520e96b01e659",
             output.joinToString("") { "%02x".format(it) }
         )
     }

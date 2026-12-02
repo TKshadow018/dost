@@ -51,23 +51,27 @@ service cloud.firestore {
     }
 
     function circleProfileMatchesToken(uid) {
-      return hasCircleProfile(uid)
-        && circleProfile(uid).uid == uid
-        && circleProfile(uid).ageCohort == circleAgeCohort();
+      let data = circleProfile(uid);
+      return data.uid == uid
+        && data.ageCohort == circleAgeCohort();
     }
 
     function sameCircleCohort(firstUid, secondUid) {
-      return circleProfileMatchesToken(firstUid)
-        && circleProfileMatchesToken(secondUid)
-        && circleProfile(firstUid).ageCohort in ['unverified', 'teen', 'adult']
-        && circleProfile(firstUid).ageCohort == circleProfile(secondUid).ageCohort;
+      let firstProfile = circleProfile(firstUid);
+      let secondProfile = circleProfile(secondUid);
+      return firstProfile.uid == firstUid
+        && firstProfile.ageCohort == circleAgeCohort()
+        && secondProfile.uid == secondUid
+        && secondProfile.ageCohort == circleAgeCohort()
+        && firstProfile.ageCohort in ['unverified', 'teen', 'adult']
+        && firstProfile.ageCohort == secondProfile.ageCohort;
     }
 
     function mutualCircleContacts(firstUid, secondUid) {
-      return exists(circleContactPath(firstUid, secondUid))
-        && exists(circleContactPath(secondUid, firstUid))
-        && get(circleContactPath(firstUid, secondUid)).data.status == 'accepted'
-        && get(circleContactPath(secondUid, firstUid)).data.status == 'accepted'
+      let firstContact = get(circleContactPath(firstUid, secondUid)).data;
+      let secondContact = get(circleContactPath(secondUid, firstUid)).data;
+      return firstContact.status == 'accepted'
+        && secondContact.status == 'accepted'
         && sameCircleCohort(firstUid, secondUid);
     }
 
@@ -580,6 +584,7 @@ service cloud.firestore {
         && inviteeUid.size() > 0
         && inviteeUid.size() <= 128
         && !(inviteeUid in group.members)
+        && mutualCircleContacts(request.auth.uid, inviteeUid)
         && neitherBlocked(request.auth.uid, inviteeUid)
         && data.keys().hasAll(['groupId', 'groupName', 'inviteeUid', 'invitedBy', 'status', 'createdAt'])
         && data.keys().hasOnly(['groupId', 'groupName', 'inviteeUid', 'invitedBy', 'status', 'createdAt'])
@@ -599,6 +604,9 @@ service cloud.firestore {
         && request.auth.uid == inviteeUid
         && resource.data.groupId == groupId
         && resource.data.inviteeUid == inviteeUid
+        && resource.data.invitedBy is string
+        && mutualCircleContacts(request.auth.uid, resource.data.invitedBy)
+        && neitherBlocked(request.auth.uid, resource.data.invitedBy)
         && resource.data.status == 'pending'
         && data.diff(resource.data).affectedKeys().hasOnly(['status', 'acceptedAt'])
         && data.status == 'accepted'
@@ -613,6 +621,7 @@ service cloud.firestore {
         && request.auth.uid in group.admins
         && inviteeUid is string
         && !(inviteeUid in group.members)
+        && mutualCircleContacts(request.auth.uid, inviteeUid)
         && oldInvite.groupId == groupId
         && oldInvite.inviteeUid == inviteeUid
         && oldInvite.status == 'accepted'
@@ -827,7 +836,8 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/circleInviteLinks/$(token))
         && get(/databases/$(database)/documents/circleInviteLinks/$(token)).data.ownerUid is string
         && get(/databases/$(database)/documents/circleInviteLinks/$(token)).data.expiresAt is timestamp
-        && get(/databases/$(database)/documents/circleInviteLinks/$(token)).data.expiresAt > request.time;
+        && get(/databases/$(database)/documents/circleInviteLinks/$(token)).data.expiresAt > request.time
+        && !get(/databases/$(database)/documents/circleInviteLinks/$(token)).data.keys().hasAny(['redeemedBy']);
     }
 
     function validCircleContactShape(data, contactUid) {
@@ -859,7 +869,18 @@ service cloud.firestore {
         && request.resource.data.expiresAt is timestamp
         && request.resource.data.expiresAt > request.time
         && request.resource.data.expiresAt <= request.time + duration.value(7, 'd');
-      allow update: if false;
+      allow update: if circleEligible()
+        && circleProfileMatchesToken(request.auth.uid)
+        && resource.data.ownerUid is string
+        && resource.data.ownerUid != request.auth.uid
+        && resource.data.expiresAt is timestamp
+        && resource.data.expiresAt > request.time
+        && sameCircleCohort(request.auth.uid, resource.data.ownerUid)
+        && neitherBlocked(request.auth.uid, resource.data.ownerUid)
+        && !resource.data.keys().hasAny(['redeemedBy'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['redeemedBy', 'redeemedAt'])
+        && request.resource.data.redeemedBy == request.auth.uid
+        && request.resource.data.redeemedAt == request.time;
       allow delete: if circleEligible() && resource.data.ownerUid == request.auth.uid;
     }
 

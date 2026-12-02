@@ -229,7 +229,8 @@ internal object PeopleCallNotifications {
         AppLanguage.ENGLISH -> english
         AppLanguage.BANGLA -> bangla
         AppLanguage.HINDI -> hindi
-    }
+
+        AppLanguage.JAPANESE, AppLanguage.URDU -> english}
 
     private const val TAG = "PeopleCall"
     const val ACTION_OPEN_INCOMING = "com.snigtus.dost.action.PEOPLE_CALL_OPEN"
@@ -265,6 +266,8 @@ internal object PeopleMessageNotifications {
             AppLanguage.ENGLISH -> "New message" to "Open Dost to view it."
             AppLanguage.BANGLA -> "নতুন বার্তা" to "দেখতে Dost খুলুন।"
             AppLanguage.HINDI -> "नया संदेश" to "देखने के लिए Dost खोलें।"
+            AppLanguage.JAPANESE -> "新着メッセージ" to "Dostを開いて確認してください。"
+            AppLanguage.URDU -> "نیا پیغام" to "دیکھنے کے لیے Dost کھولیں۔"
         }
         val notificationId = NOTIFICATION_ID_BASE + chatId.hashCode().and(0x7fff)
         val openIntent = Intent(context, MainActivity::class.java).apply {

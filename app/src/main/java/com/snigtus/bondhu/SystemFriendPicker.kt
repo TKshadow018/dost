@@ -352,7 +352,8 @@ private fun LoadingSystemFriends(language: AppLanguage) {
             AppLanguage.BANGLA -> "বন্ধুদের তালিকা আনা হচ্ছে…"
             AppLanguage.HINDI -> "दोस्तों की सूची लोड हो रही है…"
             AppLanguage.ENGLISH -> "Loading friends…"
-        })
+
+            AppLanguage.JAPANESE, AppLanguage.URDU -> "Loading friends…"})
     }
 }
 
@@ -460,7 +461,8 @@ private fun MoreFriendsState(
                 AppLanguage.BANGLA -> if (onStartOver != null) "সব বন্ধুকে দেখে ফেলেছেন" else "এখন কোনো AI বন্ধু উপলভ্য নেই"
                 AppLanguage.HINDI -> if (onStartOver != null) "आप सभी दोस्तों को देख चुके हैं" else "अभी कोई AI दोस्त उपलब्ध नहीं है"
                 AppLanguage.ENGLISH -> if (onStartOver != null) "You’ve seen all the friends" else "No AI friends are available right now"
-            },
+
+                AppLanguage.JAPANESE, AppLanguage.URDU -> if (onStartOver != null) "You’ve seen all the friends" else "No AI friends are available right now"},
             style = MaterialTheme.typography.titleLarge
         )
         Text(
@@ -468,7 +470,8 @@ private fun MoreFriendsState(
                 AppLanguage.BANGLA -> if (onStartOver != null) "আবার শুরু করুন, অথবা বন্ধু পরিচালনা করে জায়গা খালি করুন।" else "তালিকাটি আবার চেষ্টা করুন, অথবা ফিরে যান।"
                 AppLanguage.HINDI -> if (onStartOver != null) "फिर से शुरू करें या दोस्तों को प्रबंधित करके जगह बनाएँ।" else "सूची फिर से देखें या वापस जाएँ।"
                 AppLanguage.ENGLISH -> if (onStartOver != null) "Start over or manage friends to make room." else "Retry the list or go back."
-            },
+
+                AppLanguage.JAPANESE, AppLanguage.URDU -> if (onStartOver != null) "Start over or manage friends to make room." else "Retry the list or go back."},
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodyMedium
         )
@@ -479,7 +482,8 @@ private fun MoreFriendsState(
                         AppLanguage.BANGLA -> "আবার শুরু"
                         AppLanguage.HINDI -> "फिर शुरू करें"
                         AppLanguage.ENGLISH -> "Start over"
-                    })
+
+                        AppLanguage.JAPANESE, AppLanguage.URDU -> "Start over"})
                 }
             }
             onRetry?.let { onClick ->
@@ -488,7 +492,8 @@ private fun MoreFriendsState(
                         AppLanguage.BANGLA -> "আবার চেষ্টা করুন"
                         AppLanguage.HINDI -> "फिर कोशिश करें"
                         AppLanguage.ENGLISH -> "Try again"
-                    })
+
+                        AppLanguage.JAPANESE, AppLanguage.URDU -> "Try again"})
                 }
             }
             onManageFriends?.let { onClick ->
@@ -497,7 +502,8 @@ private fun MoreFriendsState(
                         AppLanguage.BANGLA -> "বন্ধু পরিচালনা"
                         AppLanguage.HINDI -> "दोस्त प्रबंधित करें"
                         AppLanguage.ENGLISH -> "Manage friends"
-                    })
+
+                        AppLanguage.JAPANESE, AppLanguage.URDU -> "Manage friends"})
                 }
             }
         }
@@ -752,7 +758,8 @@ private fun SwipeableCharacterCard(
                     AppLanguage.BANGLA -> "পছন্দ"
                     AppLanguage.HINDI -> "पसंद"
                     AppLanguage.ENGLISH -> "LIKE"
-                },
+
+                    AppLanguage.JAPANESE, AppLanguage.URDU -> "LIKE"},
                 modifier = Modifier.align(Alignment.TopStart).padding(18.dp).graphicsLayer {
                     alpha = (horizontalOffset / threshold).coerceIn(0f, 1f)
                 }.background(Color(0xFF1F8A65), RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 6.dp),
@@ -764,7 +771,8 @@ private fun SwipeableCharacterCard(
                     AppLanguage.BANGLA -> "বাদ"
                     AppLanguage.HINDI -> "पास"
                     AppLanguage.ENGLISH -> "PASS"
-                },
+
+                    AppLanguage.JAPANESE, AppLanguage.URDU -> "PASS"},
                 modifier = Modifier.align(Alignment.TopEnd).padding(18.dp).graphicsLayer {
                     alpha = (-horizontalOffset / threshold).coerceIn(0f, 1f)
                 }.background(Color(0xFFB8414C), RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 6.dp),
@@ -884,11 +892,7 @@ private fun InterestPills(interests: List<String>) {
 private fun CharacterCardBack(listing: SystemFriendListing, language: AppLanguage) {
     val bangla = language == AppLanguage.BANGLA
     val hindi = language == AppLanguage.HINDI
-    val chatLanguageName = when (listing.conversationLanguage) {
-        AppLanguage.ENGLISH -> localizedText(language, "English", "अंग्रेज़ी", "ইংরেজি")
-        AppLanguage.BANGLA -> localizedText(language, "Bangla", "बांग्ला", "বাংলা")
-        AppLanguage.HINDI -> localizedText(language, "Hindi", "हिंदी", "হিন্দি")
-    }
+    val chatLanguageName = listing.conversationLanguage.nativeName
     val details = listOf(
         localizedText(language, "Personality", "व्यक्तित्व", "ব্যক্তিত্ব") to listing.personality,
         localizedText(language, "Category", "श्रेणी", "ধরন") to listing.category,
@@ -924,4 +928,5 @@ private fun localizedText(language: AppLanguage, english: String, hindi: String,
     AppLanguage.BANGLA -> bangla
     AppLanguage.HINDI -> hindi
     AppLanguage.ENGLISH -> english
-}
+
+    AppLanguage.JAPANESE, AppLanguage.URDU -> english}

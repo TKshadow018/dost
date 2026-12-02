@@ -47,7 +47,8 @@ internal fun FriendScheduleDialog(
         AppLanguage.BANGLA -> "রুটিন"
         AppLanguage.HINDI -> "दिनचर्या"
         AppLanguage.ENGLISH -> "Routine"
-    }
+
+        AppLanguage.JAPANESE, AppLanguage.URDU -> "Routine"}
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -55,7 +56,8 @@ internal fun FriendScheduleDialog(
             AppLanguage.BANGLA -> "${friend.name}-এর রুটিন"
             AppLanguage.HINDI -> "${friend.name} की दिनचर्या"
             AppLanguage.ENGLISH -> "${friend.name}'s routine"
-        }) },
+
+            AppLanguage.JAPANESE, AppLanguage.URDU -> "${friend.name}'s routine"}) },
         text = {
             Column(
                 modifier = Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
@@ -74,7 +76,8 @@ internal fun FriendScheduleDialog(
                                     AppLanguage.BANGLA -> "কারণ"
                                     AppLanguage.HINDI -> "कारण"
                                     AppLanguage.ENGLISH -> "Reason"
-                                }) },
+
+                                    AppLanguage.JAPANESE, AppLanguage.URDU -> "Reason"}) },
                                 modifier = Modifier.weight(1f),
                                 singleLine = true
                             )
@@ -86,7 +89,8 @@ internal fun FriendScheduleDialog(
                                     AppLanguage.BANGLA -> "সরান"
                                     AppLanguage.HINDI -> "हटाएँ"
                                     AppLanguage.ENGLISH -> "Remove"
-                                })
+
+                                    AppLanguage.JAPANESE, AppLanguage.URDU -> "Remove"})
                             }
                         }
                         OutlinedButton(onClick = {
@@ -105,7 +109,8 @@ internal fun FriendScheduleDialog(
                                     AppLanguage.BANGLA -> "শুরু ${LocalTime.of(block.startMinute / 60, block.startMinute % 60).format(DateTimeFormatter.ofPattern("h:mm a"))}"
                                     AppLanguage.HINDI -> "शुरू ${LocalTime.of(block.startMinute / 60, block.startMinute % 60).format(DateTimeFormatter.ofPattern("h:mm a"))}"
                                     AppLanguage.ENGLISH -> "Starts ${LocalTime.of(block.startMinute / 60, block.startMinute % 60).format(DateTimeFormatter.ofPattern("h:mm a"))}"
-                                }
+
+                                    AppLanguage.JAPANESE, AppLanguage.URDU -> "Starts ${LocalTime.of(block.startMinute / 60, block.startMinute % 60).format(DateTimeFormatter.ofPattern("h:mm a"))}"}
                             )
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -126,7 +131,8 @@ internal fun FriendScheduleDialog(
                                 AppLanguage.BANGLA -> "সময়কাল: ${block.durationMinutes / 60} ঘণ্টা ${block.durationMinutes % 60} মিনিট"
                                 AppLanguage.HINDI -> "अवधि: ${block.durationMinutes / 60} घंटे ${block.durationMinutes % 60} मिनट"
                                 AppLanguage.ENGLISH -> "Duration: ${block.durationMinutes / 60} hr ${block.durationMinutes % 60} min"
-                            },
+
+                                AppLanguage.JAPANESE, AppLanguage.URDU -> "Duration: ${block.durationMinutes / 60} hr ${block.durationMinutes % 60} min"},
                             style = MaterialTheme.typography.bodySmall
                         )
                         Slider(
@@ -155,7 +161,8 @@ internal fun FriendScheduleDialog(
                         AppLanguage.BANGLA -> "আরেকটি রুটিন যোগ করুন"
                         AppLanguage.HINDI -> "एक और दिनचर्या जोड़ें"
                         AppLanguage.ENGLISH -> "Add routine block"
-                    })
+
+                        AppLanguage.JAPANESE, AppLanguage.URDU -> "Add routine block"})
                 }
                 Text(blockTitle, style = MaterialTheme.typography.titleSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -166,7 +173,8 @@ internal fun FriendScheduleDialog(
                             AppLanguage.BANGLA -> "পরে উত্তর"
                             AppLanguage.HINDI -> "बाद में जवाब"
                             AppLanguage.ENGLISH -> "Reply later"
-                        }) }
+
+                            AppLanguage.JAPANESE, AppLanguage.URDU -> "Reply later"}) }
                     )
                     FilterChip(
                         selected = behavior == BusyReplyBehavior.IMMEDIATE,
@@ -175,7 +183,8 @@ internal fun FriendScheduleDialog(
                             AppLanguage.BANGLA -> "এখনই উত্তর"
                             AppLanguage.HINDI -> "अभी जवाब"
                             AppLanguage.ENGLISH -> "Reply now"
-                        }) }
+
+                            AppLanguage.JAPANESE, AppLanguage.URDU -> "Reply now"}) }
                     )
                 }
                 Text(
@@ -183,7 +192,8 @@ internal fun FriendScheduleDialog(
                         AppLanguage.BANGLA -> "ব্যস্ততার সময় শেষ হওয়ার পর অতিরিক্ত অপেক্ষা: $delayMinutes মিনিট"
                         AppLanguage.HINDI -> "व्यस्त समय के बाद अतिरिक्त प्रतीक्षा: $delayMinutes मिनट"
                         AppLanguage.ENGLISH -> "Extra wait after a busy period: $delayMinutes minutes"
-                    },
+
+                        AppLanguage.JAPANESE, AppLanguage.URDU -> "Extra wait after a busy period: $delayMinutes minutes"},
                     style = MaterialTheme.typography.bodySmall
                 )
                 Slider(
@@ -203,7 +213,8 @@ internal fun FriendScheduleDialog(
                     AppLanguage.BANGLA -> "সংরক্ষণ"
                     AppLanguage.HINDI -> "सेव करें"
                     AppLanguage.ENGLISH -> "Save"
-                })
+
+                    AppLanguage.JAPANESE, AppLanguage.URDU -> "Save"})
             }
         },
         dismissButton = {
@@ -212,7 +223,8 @@ internal fun FriendScheduleDialog(
                     AppLanguage.BANGLA -> "বাতিল"
                     AppLanguage.HINDI -> "रद्द करें"
                     AppLanguage.ENGLISH -> "Cancel"
-                })
+
+                    AppLanguage.JAPANESE, AppLanguage.URDU -> "Cancel"})
             }
         }
     )

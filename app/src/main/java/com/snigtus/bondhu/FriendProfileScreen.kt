@@ -246,7 +246,8 @@ internal fun FriendProfileScreen(
                                 AppLanguage.BANGLA -> "বন্ধুত্বের নতুন ধাপ: $stageTitle"
                                 AppLanguage.HINDI -> "दोस्ती का नया पड़ाव: $stageTitle"
                                 AppLanguage.ENGLISH -> "Friendship reached $stageTitle"
-                            }
+
+                                AppLanguage.JAPANESE, AppLanguage.URDU -> "Friendship reached $stageTitle"}
                         } else {
                             moment.title
                         }
@@ -362,7 +363,7 @@ internal fun FriendProfileScreen(
                 if (romanceAllowed(userAge, friend.age)) {
                     val loveStatus = when {
                         friend.friendshipScore <= 70 -> profileLabel(language, "Unlocks as your friendship grows", "বন্ধুত্ব বাড়লে খুলবে", "दोस्ती बढ़ने पर खुलेगा")
-                        else -> "${loveLevel(friend.loveScore)} · ${friend.loveScore}/100"
+                        else -> "${loveLevel(friend.loveScore, language)} · ${friend.loveScore}/100"
                     }
                     Text(
                         "${profileLabel(language, "Love", "ভালোবাসা", "प्यार")}: $loveStatus",
@@ -564,7 +565,8 @@ private fun routineDaysText(days: Set<Int>, language: AppLanguage): String {
         AppLanguage.BANGLA -> listOf("সোম", "মঙ্গল", "বুধ", "বৃহ", "শুক্র", "শনি", "রবি")
         AppLanguage.HINDI -> listOf("सोम", "मंगल", "बुध", "गुरु", "शुक्र", "शनि", "रवि")
         AppLanguage.ENGLISH -> listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
-    }
+
+        AppLanguage.JAPANESE, AppLanguage.URDU -> listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")}
     return days.sorted().mapNotNull { day -> labels.getOrNull(day - 1) }.joinToString(", ")
 }
 
@@ -594,4 +596,5 @@ private fun profileLabel(language: AppLanguage, english: String, bangla: String,
     AppLanguage.BANGLA -> bangla
     AppLanguage.HINDI -> hindi
     AppLanguage.ENGLISH -> english
-}
+
+    AppLanguage.JAPANESE, AppLanguage.URDU -> english}

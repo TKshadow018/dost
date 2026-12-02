@@ -1,6 +1,5 @@
 package com.snigtus.dost
 
-import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
@@ -30,6 +29,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -37,10 +37,16 @@ import kotlinx.coroutines.delay
 @Composable
 fun DostSplashScreen(language: AppLanguage, chatLanguage: AppLanguage, onFinished: () -> Unit) {
     val context = LocalContext.current
+    val profilePreferences = remember(context) { activeProfilePreferences(context) }
+    var showAudienceNotice by remember(profilePreferences) {
+        mutableStateOf(!profilePreferences.getBoolean("audience_age_notice_shown", false))
+    }
     var showLetters by remember { mutableStateOf(false) }
     var fadeToBlack by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        Toast.makeText(context, accountAgeHint(language), Toast.LENGTH_LONG).show()
+        if (showAudienceNotice) {
+            profilePreferences.edit().putBoolean("audience_age_notice_shown", true).apply()
+        }
         delay(120)
         showLetters = true
         delay(2200)
@@ -64,6 +70,12 @@ fun DostSplashScreen(language: AppLanguage, chatLanguage: AppLanguage, onFinishe
             "स्त" to Color(0xFFEC4899)
         )
         AppLanguage.ENGLISH -> listOf(
+            "D" to Color(0xFF2563EB),
+            "O" to Color(0xFFEC4899),
+            "S" to Color(0xFFF59E0B),
+            "T" to Color(0xFF10B981)
+        )
+        AppLanguage.JAPANESE, AppLanguage.URDU -> listOf(
             "D" to Color(0xFF2563EB),
             "O" to Color(0xFFEC4899),
             "S" to Color(0xFFF59E0B),
@@ -101,6 +113,13 @@ fun DostSplashScreen(language: AppLanguage, chatLanguage: AppLanguage, onFinishe
                         )
                     }
                 }
+            }
+            if (showAudienceNotice) {
+                Text(
+                    audienceAgeNotice(language),
+                    style = MaterialTheme.typography.bodySmall,
+                    textAlign = TextAlign.Center
+                )
             }
         }
     }

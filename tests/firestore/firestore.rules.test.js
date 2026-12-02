@@ -136,6 +136,22 @@ async function seedCircleProfile(uid, ageCohort = "adult") {
   });
 }
 
+async function seedMutualCircleContacts(firstUid, secondUid, ageCohort = "adult") {
+  await seedCircleProfile(firstUid, ageCohort);
+  await seedCircleProfile(secondUid, ageCohort);
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const firestore = context.firestore();
+    await setDoc(doc(firestore, `circleContacts/${firstUid}/contacts/${secondUid}`), {
+      status: "accepted",
+      source: "handle",
+    });
+    await setDoc(doc(firestore, `circleContacts/${secondUid}/contacts/${firstUid}`), {
+      status: "accepted",
+      source: "handle",
+    });
+  });
+}
+
 function unverifiedUser(uid) {
   return testEnv.authenticatedContext(uid, {}).firestore();
 }
@@ -1565,9 +1581,17 @@ test("blocking a Circle group member immediately denies group access and message
 
 test("Circle group invites require admin authority and invitee acceptance", async () => {
   await createCircleGroup();
+  await seedMutualCircleContacts("alice", "bob");
+  await seedCircleProfile("teen", "teen");
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const firestore = context.firestore();
+    await setDoc(doc(firestore, "circleContacts/alice/contacts/teen"), { status: "accepted" });
+    await setDoc(doc(firestore, "circleContacts/teen/contacts/alice"), { status: "accepted" });
+  });
   const alice = user("alice");
+  const bob = user("bob");
   const teen = user("teen", { dostAgeCohort: "teen" });
-  const invite = doc(alice, "circleGroups/friends/invites/teen");
+  const invite = doc(alice, "circleGroups/friends/invites/bob");
   await assertFails(
     setDoc(doc(user("mallory"), "circleGroups/friends/invites/charlie"), {
       groupId: "friends",
@@ -1577,10 +1601,18 @@ test("Circle group invites require admin authority and invitee acceptance", asyn
       createdAt: serverTimestamp(),
     }),
   );
-  await assertSucceeds(setDoc(invite, {
+  await assertFails(setDoc(doc(alice, "circleGroups/friends/invites/teen"), {
     groupId: "friends",
     groupName: "Friends",
     inviteeUid: "teen",
+    invitedBy: "alice",
+    status: "pending",
+    createdAt: serverTimestamp(),
+  }));
+  await assertSucceeds(setDoc(invite, {
+    groupId: "friends",
+    groupName: "Friends",
+    inviteeUid: "bob",
     invitedBy: "alice",
     status: "pending",
     createdAt: serverTimestamp(),
@@ -1591,20 +1623,20 @@ test("Circle group invites require admin authority and invitee acceptance", asyn
       updatedAt: serverTimestamp(),
     }),
   );
-  const batch = writeBatch(teen);
-  batch.update(doc(teen, "circleGroups/friends/invites/teen"), {
+  const batch = writeBatch(bob);
+  batch.update(doc(bob, "circleGroups/friends/invites/bob"), {
     status: "accepted",
     acceptedAt: serverTimestamp(),
   });
-  batch.update(doc(teen, "circleGroups/friends"), {
-    members: ["alice", "teen"],
+  batch.update(doc(bob, "circleGroups/friends"), {
+    members: ["alice", "bob"],
     updatedAt: serverTimestamp(),
   });
   await assertSucceeds(batch.commit());
-  await assertSucceeds(getDoc(doc(teen, "circleGroups/friends")));
+  await assertSucceeds(getDoc(doc(bob, "circleGroups/friends")));
   await assertFails(getDoc(doc(user("mallory"), "circleGroups/friends")));
-  const leave = writeBatch(teen);
-  leave.update(doc(teen, "circleGroups/friends"), {
+  const leave = writeBatch(bob);
+  leave.update(doc(bob, "circleGroups/friends"), {
     members: ["alice"],
     admins: ["alice"],
     updatedAt: serverTimestamp(),
@@ -1617,22 +1649,22 @@ test("Circle group invites require admin authority and invitee acceptance", asyn
     }),
   );
   await assertSucceeds(
-    setDoc(doc(user("alice"), "circleGroups/friends/invites/teen"), {
+    setDoc(doc(alice, "circleGroups/friends/invites/bob"), {
       groupId: "friends",
       groupName: "Friends",
-      inviteeUid: "teen",
+      inviteeUid: "bob",
       invitedBy: "alice",
       status: "pending",
       createdAt: serverTimestamp(),
     }),
   );
-  const rejoin = writeBatch(teen);
-  rejoin.update(doc(teen, "circleGroups/friends/invites/teen"), {
+  const rejoin = writeBatch(bob);
+  rejoin.update(doc(bob, "circleGroups/friends/invites/bob"), {
     status: "accepted",
     acceptedAt: serverTimestamp(),
   });
-  rejoin.update(doc(teen, "circleGroups/friends"), {
-    members: ["alice", "teen"],
+  rejoin.update(doc(bob, "circleGroups/friends"), {
+    members: ["alice", "bob"],
     updatedAt: serverTimestamp(),
   });
   await assertSucceeds(rejoin.commit());
@@ -1640,6 +1672,7 @@ test("Circle group invites require admin authority and invitee acceptance", asyn
 
 test("Circle group invites reject blocked people and cannot exceed 32 members", async () => {
   await createCircleGroup();
+  await seedMutualCircleContacts("alice", "bob");
   await assertSucceeds(
     setDoc(doc(user("alice"), "peopleBlocks/alice/blockedUsers/bob"), {
       createdAt: serverTimestamp(),
@@ -1655,6 +1688,7 @@ test("Circle group invites reject blocked people and cannot exceed 32 members", 
     }),
   );
   const members = ["alice", ...Array.from({ length: 31 }, (_, index) => `member-${index}`)];
+  await seedMutualCircleContacts("alice", "extra");
   await testEnv.withSecurityRulesDisabled(async (context) => {
     await setDoc(doc(context.firestore(), "circleGroups/at-capacity"), {
       ...circleGroup({ members }),
@@ -1685,6 +1719,7 @@ test("Circle group invites reject blocked people and cannot exceed 32 members", 
 
 test("Circle group admins can rename, members can leave, and outsiders cannot send", async () => {
   await createCircleGroup();
+  await seedMutualCircleContacts("alice", "bob");
   const alice = user("alice");
   const rename = writeBatch(alice);
   rename.update(doc(alice, "circleGroups/friends"), {
@@ -1764,6 +1799,7 @@ test("Circle group admins can rename, members can leave, and outsiders cannot se
 
 test("Circle group messages require membership and an atomic group summary update", async () => {
   await createCircleGroup();
+  await seedMutualCircleContacts("alice", "bob");
   await assertSucceeds(
     setDoc(doc(user("alice"), "circleGroups/friends/invites/bob"), {
       groupId: "friends",
@@ -1814,39 +1850,41 @@ test("Circle group messages require membership and an atomic group summary updat
 
 test("Circle group invitees can list pending invites with a collection-group query", async () => {
   await createCircleGroup();
+  await seedMutualCircleContacts("alice", "bob");
   await assertSucceeds(
-    setDoc(doc(user("alice"), "circleGroups/friends/invites/teen"), {
+    setDoc(doc(user("alice"), "circleGroups/friends/invites/bob"), {
       groupId: "friends",
       groupName: "Friends",
-      inviteeUid: "teen",
+      inviteeUid: "bob",
       invitedBy: "alice",
       status: "pending",
       createdAt: serverTimestamp(),
     }),
   );
-  const teen = user("teen", { dostAgeCohort: "teen" });
+  const bob = user("bob");
   const pending = await assertSucceeds(getDocs(query(
-    collectionGroup(teen, "invites"),
-    where("inviteeUid", "==", "teen"),
+    collectionGroup(bob, "invites"),
+    where("inviteeUid", "==", "bob"),
     where("status", "==", "pending"),
   )));
   assert.equal(pending.size, 1);
   assert.equal(pending.docs[0].get("groupId"), "friends");
-  await assertSucceeds(getDoc(doc(teen, "circleGroups/friends/invites/teen")));
+  await assertSucceeds(getDoc(doc(bob, "circleGroups/friends/invites/bob")));
   await assertFails(getDocs(query(
     collectionGroup(user("mallory"), "invites"),
-    where("inviteeUid", "==", "teen"),
+    where("inviteeUid", "==", "bob"),
     where("status", "==", "pending"),
   )));
   await assertFails(getDocs(query(
     collectionGroup(user("alice"), "invites"),
-    where("inviteeUid", "==", "teen"),
+    where("inviteeUid", "==", "bob"),
     where("status", "==", "pending"),
   )));
 });
 
 test("unverified Circle users can create, invite, and message only unverified groups", async () => {
   await createCircleGroup();
+  await seedMutualCircleContacts("alice", "bob", "unverified");
   const alice = unverifiedUser("alice");
   const bob = unverifiedUser("bob");
   const groupPath = "unverifiedCircleGroups/private";
@@ -1959,6 +1997,7 @@ test("unverified Circle contacts can chat within their cohort but not access pub
 
 test("Circle group read receipts and typing indicators are member-only and self-authored", async () => {
   await createCircleGroup();
+  await seedMutualCircleContacts("alice", "bob");
   await assertSucceeds(
     setDoc(doc(user("alice"), "circleGroups/friends/invites/bob"), {
       groupId: "friends",
@@ -1969,7 +2008,7 @@ test("Circle group read receipts and typing indicators are member-only and self-
       createdAt: serverTimestamp(),
     }),
   );
-  const bob = user("bob", { dostAgeCohort: "teen" });
+  const bob = user("bob");
   const join = writeBatch(bob);
   join.update(doc(bob, "circleGroups/friends/invites/bob"), {
     status: "accepted",
@@ -2330,6 +2369,7 @@ test("Circle handle documents are owner-only and reject invalid handle ids", asy
 test("QR and invite links create mutual accepted Circle contacts", async () => {
   await seedCircleProfile("alice");
   await seedCircleProfile("bob");
+  await seedCircleProfile("charlie");
   const token = "a".repeat(64);
   await assertSucceeds(setDoc(doc(user("alice"), `circleInviteLinks/${token}`), {
     ownerUid: "alice",
@@ -2356,8 +2396,22 @@ test("QR and invite links create mutual accepted Circle contacts", async () => {
     createdAt: serverTimestamp(),
     acceptedAt: serverTimestamp(),
   });
+  add.update(doc(bob, `circleInviteLinks/${token}`), {
+    redeemedBy: "bob",
+    redeemedAt: serverTimestamp(),
+  });
   await assertSucceeds(add.commit());
   await assertSucceeds(getDoc(doc(user("alice"), "circleContacts/alice/contacts/bob")));
+  const redeemedInvite = await assertSucceeds(getDoc(doc(bob, `circleInviteLinks/${token}`)));
+  assert.equal(redeemedInvite.get("redeemedBy"), "bob");
+  await assertFails(setDoc(doc(user("charlie"), "circleContacts/charlie/contacts/alice"), {
+    status: "accepted",
+    source: "invite",
+    contactUid: "alice",
+    inviteToken: token,
+    createdAt: serverTimestamp(),
+    acceptedAt: serverTimestamp(),
+  }));
   await assertFails(setDoc(doc(user("mallory"), "circleContacts/alice/contacts/bob"), {
     status: "accepted",
     source: "invite",

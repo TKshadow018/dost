@@ -25,6 +25,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -32,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -100,19 +102,23 @@ class PeopleCallActivity : ComponentActivity() {
 
         setContent {
             DostTheme(preset = store.themePreset()) {
-                val state by engine.state.collectAsState()
-                PeopleCallScreen(
-                    language = language,
-                    state = state,
-                    engine = engine,
-                    onAnswer = { requestCallPermissions(PeopleCallNotifications.ACTION_ANSWER, state.mediaType) },
-                    onDecline = { finishIncomingCall() },
-                    onEnd = { endCall() },
-                    onToggleMute = { engine.setMuted(!state.muted) },
-                    onToggleSpeaker = { engine.setSpeakerphone(!state.speakerOn) },
-                    onToggleCamera = { engine.setVideoEnabled(!state.cameraEnabled) },
-                    onDone = { finish() }
-                )
+                CompositionLocalProvider(
+                    LocalLayoutDirection provides layoutDirectionFor(language)
+                ) {
+                    val state by engine.state.collectAsState()
+                    PeopleCallScreen(
+                        language = language,
+                        state = state,
+                        engine = engine,
+                        onAnswer = { requestCallPermissions(PeopleCallNotifications.ACTION_ANSWER, state.mediaType) },
+                        onDecline = { finishIncomingCall() },
+                        onEnd = { endCall() },
+                        onToggleMute = { engine.setMuted(!state.muted) },
+                        onToggleSpeaker = { engine.setSpeakerphone(!state.speakerOn) },
+                        onToggleCamera = { engine.setVideoEnabled(!state.cameraEnabled) },
+                        onDone = { finish() }
+                    )
+                }
             }
         }
         when (requestedAction) {
@@ -226,19 +232,19 @@ private fun PeopleCallScreen(
     onDone: () -> Unit
 ) {
     val title = if (state.mediaType == "video") {
-        callText(language, "People video call", "পিপল ভিডিও কল", "पीपल वीडियो कॉल")
+        LocalizedText.PEOPLE_VIDEO_CALL.resolve(language)
     } else {
-        callText(language, "People audio call", "পিপল অডিও কল", "पीपल ऑडियो कॉल")
+        LocalizedText.PEOPLE_AUDIO_CALL.resolve(language)
     }
     val status = when (state.phase) {
-        PeopleCallPhase.LOADING -> callText(language, "Loading call…", "কল লোড হচ্ছে…", "कॉल लोड हो रही है…")
-        PeopleCallPhase.INCOMING -> callText(language, "Incoming call", "ইনকামিং কল", "इनकमिंग कॉल")
-        PeopleCallPhase.STARTING -> callText(language, "Starting call…", "কল শুরু হচ্ছে…", "कॉल शुरू हो रही है…")
-        PeopleCallPhase.RINGING -> callText(language, "Ringing…", "রিং হচ্ছে…", "रिंग हो रही है…")
-        PeopleCallPhase.CONNECTING -> callText(language, "Connecting…", "সংযোগ হচ্ছে…", "कनेक्ट हो रहा है…")
+        PeopleCallPhase.LOADING -> LocalizedText.CALL_LOADING.resolve(language)
+        PeopleCallPhase.INCOMING -> LocalizedText.CALL_INCOMING.resolve(language)
+        PeopleCallPhase.STARTING -> LocalizedText.CALL_STARTING.resolve(language)
+        PeopleCallPhase.RINGING -> LocalizedText.CALL_RINGING.resolve(language)
+        PeopleCallPhase.CONNECTING -> LocalizedText.CALL_CONNECTING.resolve(language)
         PeopleCallPhase.CONNECTED -> formatCallDuration(state.durationSeconds)
         PeopleCallPhase.FINISHED -> state.message.ifBlank {
-            callText(language, "Call ended", "কল শেষ হয়েছে", "कॉल समाप्त हुई")
+            LocalizedText.CALL_ENDED.resolve(language)
         }
         PeopleCallPhase.FAILED -> state.message
     }
@@ -284,7 +290,7 @@ private fun PeopleCallScreen(
             Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(6.dp))
             Text(
-                state.peerName.ifBlank { callText(language, "Dost user", "দোস্ত ব্যবহারকারী", "दोस्त उपयोगकर्ता") },
+                state.peerName.ifBlank { LocalizedText.DOST_USER.resolve(language) },
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center
@@ -301,28 +307,28 @@ private fun PeopleCallScreen(
             when (state.phase) {
                 PeopleCallPhase.INCOMING -> Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     OutlinedButton(onClick = onDecline) {
-                        Text(callText(language, "Decline", "প্রত্যাখ্যান", "अस्वीकार"))
+                        Text(LocalizedText.DECLINE.resolve(language))
                     }
                     Button(onClick = onAnswer) {
-                        Text(callText(language, "Answer", "উত্তর দিন", "उत्तर दें"))
+                        Text(LocalizedText.ANSWER.resolve(language))
                     }
                 }
                 PeopleCallPhase.STARTING, PeopleCallPhase.RINGING,
                 PeopleCallPhase.CONNECTING, PeopleCallPhase.CONNECTED -> {
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         OutlinedButton(onClick = onToggleMute) {
-                            Text(if (state.muted) callText(language, "Unmute", "আনমিউট", "अनम्यूट") else callText(language, "Mute", "মিউট", "म्यूट"))
+                            Text(if (state.muted) LocalizedText.UNMUTE.resolve(language) else LocalizedText.MUTE.resolve(language))
                         }
                         OutlinedButton(onClick = onToggleSpeaker) {
-                            Text(if (state.speakerOn) callText(language, "Earpiece", "ইয়ারপিস", "ईयरपीस") else callText(language, "Speaker", "স্পিকার", "स्पीकर"))
+                            Text(if (state.speakerOn) LocalizedText.EARPIECE.resolve(language) else LocalizedText.SPEAKER.resolve(language))
                         }
                         if (state.mediaType == "video") {
                             OutlinedButton(onClick = onToggleCamera) {
                                 Text(
                                     if (state.cameraEnabled) {
-                                        callText(language, "Camera off", "ক্যামেরা বন্ধ", "कैमरा बंद")
+                                        LocalizedText.CAMERA_OFF.resolve(language)
                                     } else {
-                                        callText(language, "Camera on", "ক্যামেরা চালু", "कैमरा चालू")
+                                        LocalizedText.CAMERA_ON.resolve(language)
                                     }
                                 )
                             }
@@ -330,12 +336,12 @@ private fun PeopleCallScreen(
                     }
                     Spacer(Modifier.height(14.dp))
                     Button(onClick = onEnd) {
-                        Text(callText(language, "End call", "কল শেষ করুন", "कॉल समाप्त करें"))
+                        Text(LocalizedText.END_CALL.resolve(language))
                     }
                 }
                 PeopleCallPhase.FINISHED, PeopleCallPhase.FAILED -> {
                     Button(onClick = onDone) {
-                        Text(callText(language, "Done", "সম্পন্ন", "हो गया"))
+                        Text(LocalizedText.DONE.resolve(language))
                     }
                 }
                 PeopleCallPhase.LOADING -> Unit
@@ -343,13 +349,6 @@ private fun PeopleCallScreen(
         }
     }
 }
-
-private fun callText(language: AppLanguage, english: String, bangla: String, hindi: String): String =
-    when (language) {
-        AppLanguage.ENGLISH -> english
-        AppLanguage.BANGLA -> bangla
-        AppLanguage.HINDI -> hindi
-    }
 
 private fun formatCallDuration(seconds: Long): String =
     "%02d:%02d".format(seconds / 60, seconds % 60)

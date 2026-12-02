@@ -41,7 +41,7 @@ $age = dost_age_from_birth_month_year(
     (int) gmdate('Y')
 );
 if ($age === false || $age < 13) {
-    dost_age_cohort_respond(403, array('error' => 'Dost is for ages 13 and older'));
+    dost_age_cohort_respond(403, array('error' => 'Circle cohort assignment is for ages 13 and older'));
 }
 $authorization = isset($_SERVER['HTTP_AUTHORIZATION']) && is_string($_SERVER['HTTP_AUTHORIZATION'])
     ? trim($_SERVER['HTTP_AUTHORIZATION'])

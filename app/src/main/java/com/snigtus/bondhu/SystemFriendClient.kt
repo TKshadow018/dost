@@ -159,11 +159,7 @@ internal class SystemFriendClient(
     private fun photoUrl(path: String): String =
         path.takeIf(String::isNotBlank)?.let { URL(URL(API_URL), it).toExternalForm() }.orEmpty()
 
-    private fun chatLanguageCode(language: AppLanguage): String = when (language) {
-        AppLanguage.ENGLISH -> "en"
-        AppLanguage.BANGLA -> "bn"
-        AppLanguage.HINDI -> "hi"
-    }
+    private fun chatLanguageCode(language: AppLanguage): String = language.storageCode
 
     private companion object {
         const val API_URL = "https://bisque-bear-900175.hostingersite.com/api/friends.php"

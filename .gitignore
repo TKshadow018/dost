@@ -1,8 +1,10 @@
 *.iml
 .gradle
+.kotlin/
 /local.properties
 /.idea/caches
 /.idea/libraries
+/.idea/
 /.idea/modules.xml
 /.idea/workspace.xml
 /.idea/navEditor.xml
@@ -21,3 +23,4 @@ local.properties
 /dost-private-data/
 /app/src/main/assets/emails_list.csv
 tests/firestore/node_modules/
+tests/firestore/firestore-debug.log

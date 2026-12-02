@@ -35,6 +35,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -83,8 +84,13 @@ class MainActivity : ComponentActivity() {
                     appViewModel = it
                 }
             }
+            val language by viewModel.language
             DostTheme(preset = viewModel.themePreset.value) {
-                DostApp(openFriendRequests, openCircleInvites, viewModel)
+                CompositionLocalProvider(
+                    LocalLayoutDirection provides layoutDirectionFor(language)
+                ) {
+                    DostApp(openFriendRequests, openCircleInvites, viewModel)
+                }
             }
         }
     }
@@ -222,6 +228,8 @@ fun DostApp(
     var adultAgeError by remember { mutableStateOf<String?>(null) }
     var checkingAdultAge by remember { mutableStateOf(false) }
     var pendingAdultAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var showCircleNotificationRationale by remember { mutableStateOf(false) }
+    var pendingCircleNotificationPermission by remember { mutableStateOf(false) }
     var backupPasswordMode by rememberSaveable { mutableStateOf<String?>(null) }
     var backupPassword by rememberSaveable { mutableStateOf("") }
     var backupPasswordConfirmation by rememberSaveable { mutableStateOf("") }
@@ -350,17 +358,13 @@ fun DostApp(
     fun withAdultEligibility(action: () -> Unit) {
         if (checkingPeopleEligibility || checkingAdultAge || showAdultAgePrompt) return
         if (activeFirebaseUid.isBlank()) {
-            peopleEligibilityError = when (language) {
-                AppLanguage.BANGLA -> "১৮+ সুবিধা ব্যবহার করতে Firebase-এ সাইন ইন করুন।"
-                AppLanguage.HINDI -> "18+ सुविधा के लिए Firebase में साइन इन करें।"
-                AppLanguage.ENGLISH -> "Sign in to Firebase to use this 18+ feature."
-            }
+            peopleEligibilityError = LocalizedText.SIGN_IN_FOR_ADULT_FEATURE.resolve(language)
             return
         }
-        if (store.birthMonth().isBlank() || store.birthYear().isBlank()) {
+        if (circleCohort != "adult" || store.birthMonth().isBlank() || store.birthYear().isBlank()) {
             pendingAdultAction = action
-            adultAgeMonth = ""
-            adultAgeYear = ""
+            adultAgeMonth = store.birthMonth()
+            adultAgeYear = store.birthYear()
             adultAgeError = null
             showAdultAgePrompt = true
             return
@@ -375,7 +379,7 @@ fun DostApp(
                 action()
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
-                val message = error.message?.take(160) ?: "The age-eligibility check failed."
+                val message = error.message?.take(160) ?: LocalizedText.AGE_ELIGIBILITY_FAILED.resolve(language)
                 peopleEligibilityError = message
                 settingsNotice = message
             } finally {
@@ -394,19 +398,11 @@ fun DostApp(
             today.year
         )
         if (enteredAge == null) {
-            adultAgeError = when (language) {
-                AppLanguage.BANGLA -> "জন্মের সঠিক মাস ও বছর লিখুন।"
-                AppLanguage.HINDI -> "जन्म का सही महीना और वर्ष दर्ज करें।"
-                AppLanguage.ENGLISH -> "Enter a valid birth month and year."
-            }
+            adultAgeError = LocalizedText.ENTER_VALID_BIRTH_MONTH_YEAR.resolve(language)
             return
         }
         if (enteredAge < ROMANCE_MINIMUM_AGE) {
-            adultAgeError = when (language) {
-                AppLanguage.BANGLA -> "এই সুবিধার জন্য আপনার বয়স ১৮ বছর বা তার বেশি হতে হবে।"
-                AppLanguage.HINDI -> "इस सुविधा के लिए आपकी उम्र 18 वर्ष या उससे अधिक होनी चाहिए।"
-                AppLanguage.ENGLISH -> "This feature requires you to be 18 or older."
-            }
+            adultAgeError = LocalizedText.ADULT_FEATURE_MINIMUM_AGE.resolve(language)
             return
         }
         val activity = context.activityOrNull()
@@ -522,11 +518,7 @@ fun DostApp(
         } else if (activeFirebaseUid.isBlank()) {
             peopleInboxGroups = emptyList()
             peopleInboxLoading = false
-            peopleInboxError = when (language) {
-                AppLanguage.BANGLA -> "Circle গ্রুপ দেখতে Firebase-এ সাইন ইন করুন।"
-                AppLanguage.HINDI -> "Circle समूह देखने के लिए Firebase में साइन इन करें।"
-                AppLanguage.ENGLISH -> "Sign in to Firebase to show Circle groups."
-            }
+            peopleInboxError = LocalizedText.CIRCLE_SIGN_IN_TO_SHOW_GROUPS.resolve(language)
             onDispose { }
         } else if (!circleCohortReady) {
             peopleInboxLoading = true
@@ -812,11 +804,7 @@ fun DostApp(
             try {
                 authRepository.sendEmailVerification()
                 authRequestState = AuthRequestState.Success(
-                    when (language) {
-                        AppLanguage.BANGLA -> "যাচাইকরণ ইমেইল আবার পাঠানো হয়েছে।"
-                        AppLanguage.HINDI -> "सत्यापन ईमेल फिर भेजा गया है।"
-                        AppLanguage.ENGLISH -> "Verification email sent again."
-                    }
+                    LocalizedText.EMAIL_VERIFICATION_SENT_AGAIN.resolve(language)
                 )
             } catch (error: CancellationException) {
                 authRequestState = AuthRequestState.Idle
@@ -835,11 +823,7 @@ fun DostApp(
                 val account = authRepository.reloadCurrentAccount()
                 if (account.needsEmailVerification) {
                     authRequestState = AuthRequestState.Error(
-                        when (language) {
-                            AppLanguage.BANGLA -> "ইমেইল যাচাই করা হয়নি। ইমেইলের লিংক খুলে আবার চেষ্টা করুন।"
-                            AppLanguage.HINDI -> "ईमेल सत्यापित नहीं हुआ। ईमेल का लिंक खोलकर फिर कोशिश करें।"
-                            AppLanguage.ENGLISH -> "Your email is not verified yet. Open the link from your email and try again."
-                        }
+                        LocalizedText.EMAIL_NOT_VERIFIED.resolve(language)
                     )
                 } else {
                     completeAuthentication(account)
@@ -860,11 +844,7 @@ fun DostApp(
             try {
                 authRepository.sendPasswordReset(resetEmail)
                 authRequestState = AuthRequestState.Success(
-                    when (language) {
-                        AppLanguage.BANGLA -> "অ্যাকাউন্ট থাকলে ইমেইলে রিসেট লিংক পাঠানো হয়েছে।"
-                        AppLanguage.HINDI -> "यदि खाता मौजूद है, तो ईमेल पर रीसेट लिंक भेज दिया गया है।"
-                        AppLanguage.ENGLISH -> "If an account exists, a reset link has been sent to that email."
-                    }
+                    LocalizedText.PASSWORD_RESET_IF_EXISTS.resolve(language)
                 )
             } catch (error: CancellationException) {
                 authRequestState = AuthRequestState.Idle
@@ -886,11 +866,7 @@ fun DostApp(
                 email = currentAccount.email
                 authMode = AuthMode.VERIFY_EMAIL
                 authRequestState = AuthRequestState.Success(
-                    when (language) {
-                        AppLanguage.BANGLA -> "সাইন ইন শেষ করতে ইমেইল যাচাই করুন।"
-                        AppLanguage.HINDI -> "साइन इन पूरा करने के लिए अपना ईमेल सत्यापित करें।"
-                        AppLanguage.ENGLISH -> "Verify your email to finish signing in."
-                    }
+                    LocalizedText.VERIFY_EMAIL_TO_FINISH_SIGN_IN.resolve(language)
                 )
             }
             if (screen != AppScreen.AUTH) {
@@ -922,22 +898,105 @@ fun DostApp(
     }
 
     val overlayPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        if (Settings.canDrawOverlays(context)) {
-            val serviceIntent = Intent(context, FloatingChatService::class.java)
-                .putExtra(FloatingChatService.EXTRA_FRIEND_ID, bubbleFriendId)
-            context.startForegroundService(serviceIntent)
+        val targetFriendId = bubbleFriendId
+        if (Settings.canDrawOverlays(context)
+            && exploreEnabled
+            && superSecureSessionAllowsAi()
+            && !targetFriendId.isNullOrBlank()
+            && store.loadFriends().any { it.id == targetFriendId }
+        ) {
+            context.startForegroundService(
+                Intent(context, FloatingChatService::class.java)
+                    .putExtra(FloatingChatService.EXTRA_FRIEND_ID, targetFriendId)
+            )
             if (closeAfterOverlayPermission) minimizeApp()
+        } else if (targetFriendId.isNullOrBlank() || store.loadFriends().none { it.id == targetFriendId }) {
+            settingsNotice = LocalizedText.ADD_FRIEND_FIRST.resolve(language)
         }
         closeAfterOverlayPermission = false
     }
 
-    val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (!granted) {
-            settingsNotice = when (language) {
-                AppLanguage.BANGLA -> "Dost-এর নোটিফিকেশন বন্ধ। আপনি চ্যাট চালিয়ে যেতে পারেন; সতর্কবার্তা চাইলে Android নোটিফিকেশন সেটিংস থেকে চালু করুন।"
-                AppLanguage.HINDI -> "Dost की सूचनाएँ बंद हैं। आप चैट जारी रख सकते हैं; अलर्ट चाहिए तो Android सूचना सेटिंग में चालू करें।"
-                AppLanguage.ENGLISH -> "Dost notifications are off. You can still chat; turn them on in Android notification settings whenever you want alerts."
+    fun registerCircleMessageToken(uid: String) {
+        scope.launch {
+            try {
+                PeopleRepository(context).peopleMessageMessagingToken(uid)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                settingsNotice = peopleFailureMessage(
+                    error,
+                    language,
+                    "Could not enable Circle message notifications on this device."
+                )
             }
+        }
+    }
+
+    fun circleNotificationPermissionDeniedMessage(): String =
+        LocalizedText.NOTIFICATION_PERMISSION_DENIED.resolve(language)
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val wasCircleNotificationRequest = pendingCircleNotificationPermission
+        if (wasCircleNotificationRequest) {
+            pendingCircleNotificationPermission = false
+            store.setPeopleMessageNotificationPrompted()
+            if (granted && ReplyNotifier.canNotify(context) && activeFirebaseUid.isNotBlank()) {
+                store.setPeopleMessageNotificationsEnabled(true)
+                registerCircleMessageToken(activeFirebaseUid)
+            } else {
+                store.setPeopleMessageNotificationsEnabled(false)
+                settingsNotice = circleNotificationPermissionDeniedMessage()
+            }
+        }
+        if (!granted && !wasCircleNotificationRequest) {
+            settingsNotice = LocalizedText.DOST_NOTIFICATIONS_DISABLED.resolve(language)
+        }
+    }
+    val circleNotificationSettingsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        pendingCircleNotificationPermission = false
+        store.setPeopleMessageNotificationPrompted()
+        if (ReplyNotifier.canNotify(context) && activeFirebaseUid.isNotBlank()) {
+            store.setPeopleMessageNotificationsEnabled(true)
+            registerCircleMessageToken(activeFirebaseUid)
+        } else {
+            store.setPeopleMessageNotificationsEnabled(false)
+            settingsNotice = circleNotificationPermissionDeniedMessage()
+        }
+    }
+    fun requestCircleMessageNotifications() {
+        showCircleNotificationRationale = false
+        store.setPeopleMessageNotificationPrompted()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+            && context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+            != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingCircleNotificationPermission = true
+            notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        } else if (!ReplyNotifier.canNotify(context)) {
+            pendingCircleNotificationPermission = true
+            circleNotificationSettingsLauncher.launch(
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            )
+        } else {
+            store.setPeopleMessageNotificationsEnabled(true)
+            if (activeFirebaseUid.isNotBlank()) registerCircleMessageToken(activeFirebaseUid)
+        }
+    }
+    LaunchedEffect(activeFirebaseUid) {
+        if (activeFirebaseUid.isBlank()
+            || !BuildConfig.DOST_PEOPLE_ENABLED
+            || !store.peopleMessageNotificationsEnabled()
+        ) {
+            return@LaunchedEffect
+        }
+        if (ReplyNotifier.canNotify(context)) {
+            store.setPeopleMessageNotificationPrompted()
+            registerCircleMessageToken(activeFirebaseUid)
+        } else if (!store.peopleMessageNotificationPrompted()) {
+            showCircleNotificationRationale = true
         }
     }
     val relationshipUpdates = ConversationManager.relationshipUpdates.collectAsState().value
@@ -952,7 +1011,9 @@ fun DostApp(
         }
     }
     LaunchedEffect(screen) {
-        if (screen == AppScreen.HOME && proactiveEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        if (screen == AppScreen.HOME && proactiveEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+            && (activeFirebaseUid.isBlank() || !store.peopleMessageNotificationsEnabled())
+        ) {
             ReplyNotifier.ensureChannel(context)
             if (!ReplyNotifier.canNotify(context)) {
                 notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
@@ -960,19 +1021,25 @@ fun DostApp(
         }
     }
     fun requestFloatingChat(friendId: String? = null, closeApp: Boolean = false) {
-        bubbleFriendId = friendId ?: selectedFriend?.id ?: friends.firstOrNull()?.id
+        val targetFriendId = friendId ?: selectedFriend?.id ?: friends.firstOrNull()?.id
+        if (!exploreEnabled || !superSecureSessionAllowsAi()) return
+        if (targetFriendId.isNullOrBlank() || friends.none { it.id == targetFriendId }) {
+            settingsNotice = LocalizedText.ADD_FRIEND_FIRST.resolve(language)
+            return
+        }
+        bubbleFriendId = targetFriendId
         if (!Settings.canDrawOverlays(context)) {
             closeAfterOverlayPermission = closeApp
             overlayPermissionLauncher.launch(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, "package:${context.packageName}".toUri()))
         } else {
             val serviceIntent = Intent(context, FloatingChatService::class.java)
-                .putExtra(FloatingChatService.EXTRA_FRIEND_ID, bubbleFriendId)
+                .putExtra(FloatingChatService.EXTRA_FRIEND_ID, targetFriendId)
             context.startForegroundService(serviceIntent)
             if (closeApp) minimizeApp()
         }
     }
 
-    
+
 
     fun startProfileGeneration(friendId: String) {
         if (!exploreRequestAllowed(exploreEnabled)) return
@@ -1215,11 +1282,7 @@ fun DostApp(
                 email = currentAccount.email
                 authMode = AuthMode.VERIFY_EMAIL
                 authRequestState = AuthRequestState.Success(
-                    when (language) {
-                        AppLanguage.BANGLA -> "সাইন ইন শেষ করতে ইমেইল যাচাই করুন।"
-                        AppLanguage.HINDI -> "साइन इन पूरा करने के लिए अपना ईमेल सत्यापित करें।"
-                        AppLanguage.ENGLISH -> "Verify your email to finish signing in."
-                    }
+                    LocalizedText.VERIFY_EMAIL_TO_FINISH_SIGN_IN.resolve(language)
                 )
                 screen = AppScreen.AUTH
             } else {
@@ -1290,11 +1353,7 @@ fun DostApp(
                 val activity = context.activityOrNull()
                 if (activity == null) {
                     authRequestState = AuthRequestState.Error(
-                        when (language) {
-                            AppLanguage.BANGLA -> "এই স্ক্রিনে Google সাইন-ইন চালু করা যায়নি।"
-                            AppLanguage.HINDI -> "इस स्क्रीन पर Google साइन-इन उपलब्ध नहीं है।"
-                            AppLanguage.ENGLISH -> "Google sign-in isn't available from this screen."
-                        }
+                        LocalizedText.GOOGLE_SIGN_IN_UNAVAILABLE.resolve(language)
                     )
                 } else {
                     authenticate({ authRepository.signInWithGoogle(activity) })
@@ -1378,7 +1437,23 @@ fun DostApp(
                             screen = AppScreen.PEOPLE
                         }
                     },
-                    onRetryPeopleInbox = { peopleInboxRefreshKey++ },
+                    onRetryPeopleInbox = {
+                        scope.launch {
+                            try {
+                                circleCohort = authRepository.currentCircleAgeCohort(forceRefresh = true)
+                                circleCohortRefreshKey++
+                                peopleInboxRefreshKey++
+                            } catch (error: CancellationException) {
+                                throw error
+                            } catch (error: Exception) {
+                                peopleInboxError = peopleFailureMessage(
+                                    error,
+                                    language,
+                                    "Could not refresh Circle access. Check your connection and try again."
+                                )
+                            }
+                        }
+                    },
                     onOpenPeopleConversation = { conversation ->
                         withAdultEligibility {
                             selectedPeopleConversation = conversation
@@ -2016,22 +2091,15 @@ fun DostApp(
     }
     if (checkingPeopleEligibility || peopleEligibilityError != null) {
         val error = peopleEligibilityError
-        val title = when (language) {
-            AppLanguage.BANGLA -> if (checkingPeopleEligibility) "অ্যাক্সেস যাচাই" else "যাচাই করা যায়নি"
-            AppLanguage.HINDI -> if (checkingPeopleEligibility) "पहुंच की जांच" else "जांच पूरी नहीं हुई"
-            AppLanguage.ENGLISH -> if (checkingPeopleEligibility) "Checking access" else "Access check failed"
-        }
+        val title = (if (checkingPeopleEligibility) {
+            LocalizedText.ACCESS_CHECKING_TITLE
+        } else {
+            LocalizedText.ACCESS_CHECK_FAILED_TITLE
+        }).resolve(language)
         val message = when {
-            checkingPeopleEligibility -> when (language) {
-                AppLanguage.BANGLA -> "নিরাপদে Friends ব্যবহার করার জন্য Google Play-এর সাথে সংযোগ করা হচ্ছে।"
-                AppLanguage.HINDI -> "People को सुरक्षित रूप से उपयोग करने के लिए Google Play से जुड़ा जा रहा है।"
-                AppLanguage.ENGLISH -> "Connecting to Google Play to verify access to People."
-            }
-            else -> when (language) {
-                AppLanguage.BANGLA -> "ইন্টারনেট সংযোগ এবং Play Store থেকে ইনস্টল করা অ্যাপটি পরীক্ষা করে আবার চেষ্টা করুন।"
-                AppLanguage.HINDI -> "इंटरनेट कनेक्शन और Play Store से इंस्टॉल किए गए ऐप की जांच करके फिर कोशिश करें।"
-                AppLanguage.ENGLISH -> "Check your connection and make sure this app was installed from Google Play, then try again."
-            } + (error?.takeIf { it.isNotBlank() }?.let { "\n\n$it" } ?: "")
+            checkingPeopleEligibility -> LocalizedText.ACCESS_CHECK_CONNECTING.resolve(language)
+            else -> LocalizedText.ACCESS_CHECK_RETRY_GUIDANCE.resolve(language) +
+                (error?.takeIf { it.isNotBlank() }?.let { "\n\n$it" } ?: "")
         }
         AlertDialog(
             onDismissRequest = {
@@ -2043,110 +2111,124 @@ fun DostApp(
                 if (!checkingPeopleEligibility) {
                     TextButton(onClick = { peopleEligibilityError = null }) {
                         Text(
-                            when (language) {
-                                AppLanguage.BANGLA -> "ঠিক আছে"
-                                AppLanguage.HINDI -> "ठीक है"
-                                AppLanguage.ENGLISH -> "OK"
-                            }
+                            LocalizedText.OK.resolve(language)
                         )
                     }
-                    if (showAdultAgePrompt) {
-                        AlertDialog(
-                            onDismissRequest = {
-                                if (!checkingAdultAge) {
-                                    showAdultAgePrompt = false
-                                    pendingAdultAction = null
-                                    adultAgeError = null
-                                }
-                            },
-                            title = {
-                                Text(when (language) {
-                                    AppLanguage.BANGLA -> "১৮+ সুবিধার জন্য বয়স যাচাই"
-                                    AppLanguage.HINDI -> "18+ सुविधा के लिए उम्र की जाँच"
-                                    AppLanguage.ENGLISH -> "Verify age for 18+ features"
-                                })
-                            },
-                            text = {
-                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Text(when (language) {
-                                        AppLanguage.BANGLA -> "শুধু প্রাপ্তবয়স্কদের জন্য নির্দিষ্ট সুবিধা ব্যবহার করতে জন্মের মাস ও বছর দিন। সাধারণ অ্যাপ ব্যবহারের জন্য বয়স চাওয়া হয় না।"
-                                        AppLanguage.HINDI -> "केवल वयस्कों के लिए उपलब्ध सुविधाओं हेतु जन्म का महीना और वर्ष दर्ज करें। सामान्य ऐप उपयोग के लिए उम्र नहीं पूछी जाती।"
-                                        AppLanguage.ENGLISH -> "Enter your birth month and year only for adult-only features. Age is not requested for general app access."
-                                    })
-                                    OutlinedTextField(
-                                        value = adultAgeMonth,
-                                        onValueChange = {
-                                            adultAgeMonth = it.filter(Char::isDigit).take(2)
-                                            adultAgeError = null
-                                        },
-                                        enabled = !checkingAdultAge,
-                                        label = {
-                                            Text(when (language) {
-                                                AppLanguage.BANGLA -> "জন্মের মাস (১–১২)"
-                                                AppLanguage.HINDI -> "जन्म का महीना (1–12)"
-                                                AppLanguage.ENGLISH -> "Birth month (1–12)"
-                                            })
-                                        },
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                        singleLine = true,
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                    OutlinedTextField(
-                                        value = adultAgeYear,
-                                        onValueChange = {
-                                            adultAgeYear = it.filter(Char::isDigit).take(4)
-                                            adultAgeError = null
-                                        },
-                                        enabled = !checkingAdultAge,
-                                        label = {
-                                            Text(when (language) {
-                                                AppLanguage.BANGLA -> "জন্মের বছর"
-                                                AppLanguage.HINDI -> "जन्म का वर्ष"
-                                                AppLanguage.ENGLISH -> "Birth year"
-                                            })
-                                        },
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                        singleLine = true,
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                    adultAgeError?.let {
-                                        Text(it, color = MaterialTheme.colorScheme.error)
-                                    }
-                                }
-                            },
-                            confirmButton = {
-                                TextButton(
-                                    onClick = ::confirmAdultAge,
-                                    enabled = !checkingAdultAge
-                                ) {
-                                    Text(when {
-                                        checkingAdultAge && language == AppLanguage.BANGLA -> "যাচাই হচ্ছে…"
-                                        checkingAdultAge && language == AppLanguage.HINDI -> "जाँच हो रही है…"
-                                        checkingAdultAge -> "Checking…"
-                                        language == AppLanguage.BANGLA -> "যাচাই করুন"
-                                        language == AppLanguage.HINDI -> "जाँचें"
-                                        else -> "Verify"
-                                    })
-                                }
-                            },
-                            dismissButton = {
-                                TextButton(
-                                    onClick = {
-                                        showAdultAgePrompt = false
-                                        pendingAdultAction = null
-                                        adultAgeError = null
-                                    },
-                                    enabled = !checkingAdultAge
-                                ) {
-                                    Text(when (language) {
-                                        AppLanguage.BANGLA -> "এখন নয়"
-                                        AppLanguage.HINDI -> "अभी नहीं"
-                                        AppLanguage.ENGLISH -> "Not now"
-                                    })
-                                }
-                            }
+                }
+            }
+        )
+    }
+    if (showAdultAgePrompt) {
+        AlertDialog(
+            onDismissRequest = {
+                if (!checkingAdultAge) {
+                    showAdultAgePrompt = false
+                    pendingAdultAction = null
+                    adultAgeError = null
+                }
+            },
+            title = {
+                Text(LocalizedText.ADULT_AGE_DIALOG_TITLE.resolve(language))
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(LocalizedText.ADULT_AGE_DIALOG_DESCRIPTION.resolve(language))
+                    if (circleCohort != "adult") {
+                        Text(
+                            LocalizedText.CIRCLE_COHORT_CHANGE_WARNING.resolve(language),
+                            color = MaterialTheme.colorScheme.error
                         )
                     }
+                    OutlinedTextField(
+                        value = adultAgeMonth,
+                        onValueChange = {
+                            adultAgeMonth = it.filter(Char::isDigit).take(2)
+                            adultAgeError = null
+                        },
+                        enabled = !checkingAdultAge,
+                        label = {
+                            Text(LocalizedText.BIRTH_MONTH_LABEL.resolve(language))
+                        },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = adultAgeYear,
+                        onValueChange = {
+                            adultAgeYear = it.filter(Char::isDigit).take(4)
+                            adultAgeError = null
+                        },
+                        enabled = !checkingAdultAge,
+                        label = {
+                            Text(LocalizedText.BIRTH_YEAR_LABEL.resolve(language))
+                        },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    adultAgeError?.let {
+                        Text(it, color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = ::confirmAdultAge,
+                    enabled = !checkingAdultAge
+                ) {
+                    Text(when {
+                        checkingAdultAge && language == AppLanguage.BANGLA -> "যাচাই হচ্ছে…"
+                        checkingAdultAge && language == AppLanguage.HINDI -> "जाँच हो रही है…"
+                        checkingAdultAge -> "Checking…"
+                        circleCohort != "adult" && language == AppLanguage.BANGLA -> "Circle গোষ্ঠী বদলে চালিয়ে যান"
+                        circleCohort != "adult" && language == AppLanguage.HINDI -> "Circle समूह बदलकर आगे बढ़ें"
+                        circleCohort != "adult" -> "Confirm cohort change"
+                        language == AppLanguage.BANGLA -> "যাচাই করুন"
+                        language == AppLanguage.HINDI -> "जाँचें"
+                        else -> "Verify"
+                    })
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showAdultAgePrompt = false
+                        pendingAdultAction = null
+                        adultAgeError = null
+                    },
+                    enabled = !checkingAdultAge
+                ) {
+                    Text(LocalizedText.NOT_NOW.resolve(language))
+                }
+            }
+        )
+    }
+    if (showCircleNotificationRationale) {
+        AlertDialog(
+            onDismissRequest = {
+                showCircleNotificationRationale = false
+                store.setPeopleMessageNotificationPrompted()
+                store.setPeopleMessageNotificationsEnabled(false)
+            },
+            title = {
+                Text(LocalizedText.CIRCLE_NOTIFICATION_TITLE.resolve(language))
+            },
+            text = {
+                Text(LocalizedText.CIRCLE_NOTIFICATION_RATIONALE.resolve(language))
+            },
+            confirmButton = {
+                TextButton(onClick = ::requestCircleMessageNotifications) {
+                    Text(LocalizedText.ALLOW_NOTIFICATIONS.resolve(language))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showCircleNotificationRationale = false
+                    store.setPeopleMessageNotificationPrompted()
+                    store.setPeopleMessageNotificationsEnabled(false)
+                }) {
+                    Text(LocalizedText.NOT_NOW.resolve(language))
                 }
             }
         )

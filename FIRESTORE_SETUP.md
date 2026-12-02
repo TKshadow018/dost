@@ -56,8 +56,8 @@ The Firestore rules restrict profile fields to adult cohorts, participant access
 ## Report review and response
 
 - Restrict Firebase Console and project IAM access to the project administrators responsible for reports. Firestore rules deny report reads and queries from app clients, including the reporter and the reported person.
-- Project administrators manually review new reports, with a target of 72 hours after submission. There is no in-app moderator dashboard or automated notification, so an administrator must check the `peopleReports` collection regularly enough to meet that target.
-- Review the submitted profile, conversation, or request context before taking any action. Submitting a report does not automatically hide a profile or suspend an account. Any action is a manual administrator decision.
+- Use the Firebase Console for manual review: open Firestore Database > Data in the `dost-app-ai` project, then inspect `peopleReports` and `safetyReports` regularly. `peopleReports` documents include a `createdAt` timestamp and a profile, conversation, or contact-request reference for the report context.
+- Review the submitted profile, conversation, or request context before taking any action. Do not edit or delete the submitted report during review; record any decision in the approved administrator-only record. Submitting a report does not automatically hide a profile or suspend an account; any action is a manual administrator decision. Reports have no in-app status, review dashboard, automated notification, or response-time guarantee.
 - Users may appeal an account or profile action by contacting the support email in the privacy policy. Administrators review appeals manually.
 - Reports are not monitored as an emergency service. The app directs users to contact local emergency services when someone is in immediate danger.
 - Reports have no automatic retention or deletion period. Administrators must periodically review and remove records when they are no longer needed, subject to applicable obligations.

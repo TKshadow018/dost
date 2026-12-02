@@ -86,8 +86,8 @@ android {
         applicationId "com.snigtus.dost"
         minSdk 26
         targetSdk 36
-        versionCode 6
-        versionName "1.0.5"
+        versionCode 7
+        versionName "1.0.6"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField "String", "DOST_APP_CREDENTIAL_SECRET", "\"${escapedDostAppCredentialSecret}\""
@@ -108,6 +108,9 @@ android {
             signingConfig signingConfigs.release
             minifyEnabled true
             shrinkResources true
+            firebaseCrashlytics {
+                mappingFileUploadEnabled = project.findProperty("skipCrashlyticsMappingUpload") != "true"
+            }
             ndk {
                 debugSymbolLevel 'FULL'
             }

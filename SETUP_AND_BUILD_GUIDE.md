@@ -199,7 +199,7 @@ For Google Play distribution, configure Play App Signing and follow Play Console
 
 - [ ] Firebase Auth methods, email templates, and debug/release SHA fingerprints are configured.
 - [ ] `app/google-services.json` matches `com.snigtus.dost` and the intended Firebase project.
-- [ ] Firestore rules and indexes are deployed; the neutral under-13 age screen, 13–17 cohort, teen-safe AI policy, and server-verified 18+ Explore Plus eligibility are implemented and tested.
+- [ ] Firestore rules and indexes are deployed; the non-blocking 13+ notice, teen cohort, teen-safe AI policy, and server-issued 18+ age assurance for adult-only features (not independent proof of age) are implemented and tested.
 - [ ] TTL is enabled for `calls`, `callerCandidates`, and `calleeCandidates`.
 - [ ] Hostinger endpoints, helper files, service accounts, PHP extensions, and environment values are configured.
 - [ ] The shared app credential matches between Hostinger and the release build; no service-account or TURN secret is in the APK.

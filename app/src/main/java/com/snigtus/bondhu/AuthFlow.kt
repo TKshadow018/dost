@@ -18,8 +18,5 @@ fun canUseLocalProfile(linkedAccountId: String, authenticatedAccountId: String):
 fun authenticatedDestination(hasEligibleProfile: Boolean): AppScreen =
     if (hasEligibleProfile) AppScreen.HOME else AppScreen.REGISTER
 
-fun localizedAuthText(language: AppLanguage, english: String, bangla: String, hindi: String): String = when (language) {
-    AppLanguage.ENGLISH -> english
-    AppLanguage.BANGLA -> bangla
-    AppLanguage.HINDI -> hindi
-}
+fun localizedAuthText(language: AppLanguage, english: String, bangla: String, hindi: String): String =
+    AppLocalizations.getString(language, english)

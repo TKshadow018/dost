@@ -211,12 +211,14 @@ internal fun peopleFailureMessageForFirestoreCode(code: String, language: AppLan
             AppLanguage.BANGLA -> "অনেকবার চেষ্টা হয়েছে। একটু অপেক্ষা করে আবার চেষ্টা করুন।"
             AppLanguage.HINDI -> "बहुत अधिक प्रयास हुए। थोड़ी देर बाद फिर कोशिश करें।"
             AppLanguage.ENGLISH -> "Too many attempts. Wait a little and try again."
-        }
+
+            AppLanguage.JAPANESE, AppLanguage.URDU -> "Too many attempts. Wait a little and try again."}
         "PERMISSION_DENIED" -> when (language) {
             AppLanguage.BANGLA -> "এই কাজটি এই প্রোফাইল বা অ্যাকাউন্টের জন্য উপলভ্য নয়। পরে আবার চেষ্টা করুন।"
             AppLanguage.HINDI -> "यह कार्रवाई इस प्रोफ़ाइल या खाते के लिए उपलब्ध नहीं है। बाद में फिर कोशिश करें।"
             AppLanguage.ENGLISH -> "This action is unavailable for this profile or account. Try again later."
-        }
+
+            AppLanguage.JAPANESE, AppLanguage.URDU -> "This action is unavailable for this profile or account. Try again later."}
         "UNAVAILABLE", "DEADLINE_EXCEEDED", "ABORTED" -> peopleConnectionFailureMessage(language)
         else -> null
     }
@@ -225,7 +227,8 @@ private fun peopleConnectionFailureMessage(language: AppLanguage): String = when
     AppLanguage.BANGLA -> "সংযোগে সমস্যা হয়েছে। ইন্টারনেট পরীক্ষা করে আবার চেষ্টা করুন।"
     AppLanguage.HINDI -> "कनेक्शन में समस्या है। इंटरनेट जाँचकर फिर कोशिश करें।"
     AppLanguage.ENGLISH -> "Connection problem. Check your internet and try again."
-}
+
+    AppLanguage.JAPANESE, AppLanguage.URDU -> "Connection problem. Check your internet and try again."}
 
 internal fun mergeSocialMessages(
     confirmedMessages: List<SocialChatMessage>,
@@ -1476,7 +1479,7 @@ internal class PeopleRepository(context: Context) {
                 require(it in PEOPLE_CALL_MEDIA_TYPES) { "A call has an unsupported media type." }
             },
             status = getString("status") ?: error("A call is missing its status."),
-            offer = description("offer", true)!!,
+            offer = checkNotNull(description("offer", true)) { "A call is missing its offer." },
             answer = description("answer", false),
             ringExpiresAtMillis = getTimestamp("ringExpiresAt")?.toDate()?.time
                 ?: error("A call is missing its ring expiry."),
@@ -1624,7 +1627,7 @@ internal class PeopleRepository(context: Context) {
         return database().collection(CIRCLE_CONTACTS).document(uid).collection(CONTACTS)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
-                    onError(error ?: IllegalStateException("Could not load Circle contacts."))
+                    onError(error)
                     return@addSnapshotListener
                 }
                 val contacts = snapshot?.documents.orEmpty().mapNotNull { document ->
@@ -1648,7 +1651,7 @@ internal class PeopleRepository(context: Context) {
             .whereEqualTo("status", "pending")
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
-                    onError(error ?: IllegalStateException("Could not load contact requests."))
+                    onError(error)
                     return@addSnapshotListener
                 }
                 val requests = snapshot?.documents.orEmpty().map { document ->
@@ -1778,6 +1781,12 @@ internal class PeopleRepository(context: Context) {
         return token
     }
 
+    suspend fun revokeCircleInviteLink(uid: String, token: String) {
+        requireSignedIn(uid)
+        require(token.matches(CIRCLE_INVITE_TOKEN_PATTERN.toRegex()))
+        database().collection(CIRCLE_INVITE_LINKS).document(token).delete().await()
+    }
+
     suspend fun lookupCircleHandle(uid: String, handle: String): String {
         requireSignedIn(uid)
         return callApiClient.lookupCircleHandle(uid, normalizeCircleHandle(handle))
@@ -1834,7 +1843,9 @@ internal class PeopleRepository(context: Context) {
         check(invite.exists()) { "This invite link is invalid or has expired." }
         val ownerUid = invite.getString("ownerUid").orEmpty()
         val expiresAt = invite.getTimestamp("expiresAt")?.toDate()?.time ?: 0L
-        check(ownerUid.isNotBlank() && ownerUid != uid) { "You cannot accept your own invite." }
+        check(ownerUid.isNotBlank() && ownerUid != uid && invite.getString("redeemedBy").isNullOrBlank()) {
+            "This invite link has already been used or is invalid."
+        }
         check(expiresAt > System.currentTimeMillis()) { "This invite link has expired." }
         val database = database()
         val batch = database.batch()
@@ -1855,6 +1866,10 @@ internal class PeopleRepository(context: Context) {
             database.collection(CIRCLE_CONTACTS).document(ownerUid).collection(CONTACTS).document(uid),
             ownerContactPayload
         )
+        batch.update(invite.reference, mapOf(
+            "redeemedBy" to uid,
+            "redeemedAt" to FieldValue.serverTimestamp()
+        ))
         batch.commit().await()
     }
 
@@ -1879,7 +1894,7 @@ internal class PeopleRepository(context: Context) {
             .limit(MAX_CONVERSATIONS.toLong())
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
-                    onError(error ?: IllegalStateException("Could not load Circle chats."))
+                    onError(error)
                     return@addSnapshotListener
                 }
                 val chats = snapshot?.documents.orEmpty().mapNotNull { document ->
@@ -1932,7 +1947,7 @@ internal class PeopleRepository(context: Context) {
             .limit(200)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
-                    onError(error ?: IllegalStateException("Could not load this chat."))
+                    onError(error)
                     return@addSnapshotListener
                 }
                 val messages = snapshot?.documents.orEmpty().map { document ->
@@ -1960,7 +1975,7 @@ internal class PeopleRepository(context: Context) {
         return database().collection(CIRCLE_DIRECT_CHATS).document(chatId).collection(TYPING_INDICATORS)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
-                    onError(error ?: IllegalStateException("Could not load typing indicators."))
+                    onError(error)
                     return@addSnapshotListener
                 }
                 val typing = snapshot?.documents.orEmpty().mapNotNull { document ->

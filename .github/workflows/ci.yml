@@ -1,0 +1,123 @@
+name: CI
+
+on:
+  push:
+    branches: [main, development]
+  pull_request:
+    branches: [main, development]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    name: Android tests and debug build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: gradle
+      - uses: android-actions/setup-android@v3
+      - name: Install Android 37 SDK
+        run: sdkmanager "platforms;android-37"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Run unit tests and assemble debug APK
+        run: bash ./gradlew :app:testDebugUnitTest :app:assembleDebug
+
+  release-smoke:
+    name: Minified release build with CI-only configuration
+    runs-on: ubuntu-latest
+    env:
+      DOST_KEYSTORE_PASSWORD: ci-only-store-password
+      DOST_KEY_PASSWORD: ci-only-key-password
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: gradle
+      - uses: android-actions/setup-android@v3
+      - name: Install Android 37 SDK
+        run: sdkmanager "platforms;android-37"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Prepare CI-only Firebase config and signing key
+        run: |
+          set -e
+          cat > app/google-services.json <<'EOF'
+          {
+            "project_info": {
+              "project_number": "123456789012",
+              "project_id": "dost-ci-placeholder",
+              "storage_bucket": "dost-ci-placeholder.appspot.com"
+            },
+            "client": [{
+              "client_info": {
+                "mobilesdk_app_id": "1:123456789012:android:0123456789abcdef",
+                "android_client_info": { "package_name": "com.snigtus.dost" }
+              },
+              "api_key": [{ "current_key": "AIzaSyDostCiPlaceholder000000000000000000" }],
+              "services": { "appinvite_service": { "other_platform_oauth_client": [] } }
+            }],
+            "configuration_version": "1"
+          }
+          EOF
+          keytool -genkeypair -v \
+            -keystore app/dost-upload.jks \
+            -storepass "$DOST_KEYSTORE_PASSWORD" \
+            -keypass "$DOST_KEY_PASSWORD" \
+            -alias dost-upload \
+            -dname "CN=Dost CI, OU=Build, O=Dost, L=CI, ST=CI, C=US" \
+            -keyalg RSA -keysize 2048 -validity 3650
+      - name: Assemble minified release
+        run: bash ./gradlew :app:assembleRelease -PskipCrashlyticsMappingUpload=true
+
+  firestore-rules:
+    name: Firestore rules tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: tests/firestore/package-lock.json
+      - name: Install Firebase CLI
+        run: npm install --global firebase-tools
+      - name: Install rules-test dependencies
+        working-directory: tests/firestore
+        run: npm ci
+      - name: Run Firestore emulator tests
+        working-directory: tests/firestore
+        run: npm run test:rules
+
+  php:
+    name: PHP API tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          extensions: curl, openssl, json, gd, fileinfo
+      - name: Lint PHP files
+        run: find app/api -maxdepth 1 -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: Run PHP tests
+        shell: bash
+        run: |
+          set -e
+          for test_file in app/api/test_*.php; do
+            if [[ "$test_file" == "app/api/test_api.php" ]]; then
+              echo "Skipping the live API smoke test; run it only against an explicitly supplied staging URL."
+              continue
+            fi
+            php "$test_file"
+          done

@@ -54,6 +54,8 @@ class FloatingChatService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        createNotificationChannel()
+        startForeground(NOTIFICATION_ID, buildStartupNotification())
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
             stopSelf()
             return
@@ -63,16 +65,22 @@ class FloatingChatService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!::store.isInitialized) return START_NOT_STICKY
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         if (!superSecureSessionAllowsAi()) {
-            stopSelf()
+            stopSelf(startId)
             return START_NOT_STICKY
         }
         if (!::friend.isInitialized) {
             val friendId = intent?.getStringExtra(EXTRA_FRIEND_ID)
-            friend = store.loadFriends().firstOrNull { it.id == friendId }
-                ?: store.loadFriends().firstOrNull() ?: run {
+            val savedFriends = store.loadFriends()
+            friend = savedFriends.firstOrNull { it.id == friendId }
+                ?: savedFriends.firstOrNull() ?: run {
                     Toast.makeText(this, LocalizedText.ADD_FRIEND_FIRST.resolve(store.language()), Toast.LENGTH_SHORT).show()
-                    stopSelf()
+                    stopSelf(startId)
                     return START_NOT_STICKY
                 }
             initializeOverlay()
@@ -81,7 +89,6 @@ class FloatingChatService : Service() {
     }
 
     private fun initializeOverlay() {
-        createNotificationChannel()
         startForeground(NOTIFICATION_ID, buildNotification())
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         serviceScope.launch {
@@ -245,13 +252,14 @@ class FloatingChatService : Service() {
         }
         root.addView(status)
 
-        panelScroll = ScrollView(this)
+        val scroll = ScrollView(this)
+        panelScroll = scroll
         panelMessages = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(8), 0, dp(8))
         }
-        panelScroll!!.addView(panelMessages, LinearLayout.LayoutParams(-1, -2))
-        root.addView(panelScroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        scroll.addView(panelMessages, LinearLayout.LayoutParams(-1, -2))
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
 
         val composer = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         input = EditText(this).apply {
@@ -321,7 +329,8 @@ class FloatingChatService : Service() {
                 AppLanguage.BANGLA -> "এখনও প্রোফাইল তৈরি হচ্ছে"
                 AppLanguage.HINDI -> "प्रोफ़ाइल अभी बन रही है"
                 AppLanguage.ENGLISH -> "Still creating their profile"
-            }, Toast.LENGTH_SHORT).show()
+
+                AppLanguage.JAPANESE, AppLanguage.URDU -> "Still creating their profile"}, Toast.LENGTH_SHORT).show()
             return
         }
         friend = current
@@ -407,9 +416,44 @@ class FloatingChatService : Service() {
         }
     }
 
+    private fun buildStartupNotification(): Notification {
+        val language = languageForActiveProfile(this)
+        val intent = Intent(this, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val pending = PendingIntent.getActivity(
+            this,
+            NOTIFICATION_ID,
+            intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, CHANNEL_ID)
+                .setContentTitle(LocalizedText.FLOATING_CHAT_TITLE.resolve(language))
+                .setContentText("Floating chat is starting.")
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentIntent(pending)
+                .setOngoing(true)
+                .build()
+        } else {
+            Notification.Builder(this)
+                .setContentTitle(LocalizedText.FLOATING_CHAT_TITLE.resolve(language))
+                .setContentText("Floating chat is starting.")
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentIntent(pending)
+                .setOngoing(true)
+                .build()
+        }
+    }
+
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(CHANNEL_ID, LocalizedText.FLOATING_CHAT_TITLE.resolve(store.language()), NotificationManager.IMPORTANCE_LOW))
+            getSystemService(NotificationManager::class.java).createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL_ID,
+                    LocalizedText.FLOATING_CHAT_TITLE.resolve(languageForActiveProfile(this)),
+                    NotificationManager.IMPORTANCE_LOW
+                )
+            )
         }
     }
 
@@ -420,16 +464,19 @@ class FloatingChatService : Service() {
             AppLanguage.ENGLISH -> Locale.ENGLISH
             AppLanguage.BANGLA -> Locale.forLanguageTag("bn")
             AppLanguage.HINDI -> Locale.forLanguageTag("hi")
-        }
+
+            AppLanguage.JAPANESE, AppLanguage.URDU -> Locale.ENGLISH}
         return NumberFormat.getIntegerInstance(locale).format(value)
     }
     private fun rounded(color: Int, radius: Int) = GradientDrawable().apply { setColor(color); cornerRadius = radius.toFloat() }
 
     override fun onDestroy() {
         if (::friend.isInitialized) ConversationManager.closeChat(friend.id)
-        hideCloseTarget()
-        panelView?.let { windowManager.removeView(it) }
-        bubbleView?.let { windowManager.removeView(it) }
+        if (::windowManager.isInitialized) {
+            hideCloseTarget()
+            panelView?.let { windowManager.removeView(it) }
+            bubbleView?.let { windowManager.removeView(it) }
+        }
         unreadBadge = null
         serviceScope.cancel()
         super.onDestroy()

@@ -478,7 +478,7 @@ internal class SuperSecureRepository(context: Context) {
         val token = user.getIdToken(true).await()
         val ageCohort = token.claims["dostAgeCohort"] as? String
         check(ageCohort in listOf("teen", "adult")) {
-            "A verified 13+ age cohort is required to join Shield."
+            "A valid teen or adult age cohort is required to join Shield."
         }
         organizationRef(organizationId).collection(INVITES).document(uid).update(
             mapOf(

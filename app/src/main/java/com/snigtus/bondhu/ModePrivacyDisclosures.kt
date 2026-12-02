@@ -18,7 +18,7 @@ internal object ModePrivacyDisclosures {
         ModePrivacyDisclosure(
             PrivacyMode.EXPLORE,
             "Explore",
-            "AI characters are not real people. AI chats send your prompts, earlier turns, selected friend details, relevant saved memories, and optional attached images to Dost's API, OpenRouter, and the selected model provider. Dost's active archive is kept for up to 1,095 days; delete it in Settings. Provider retention is separate. People profiles, messages, and age-eligibility checks use Firebase. Dost is intended for ages 13 and older; age is not requested for general app access, and teen-safe AI is available. Public People discovery requires server-verified 18+ eligibility, checked when publishing a public profile; Explore Plus also requires server-verified 18+ eligibility."
+            "AI characters are not real people. AI chats send your prompts, earlier turns, selected friend details, relevant saved memories, and optional attached images to Dost's API, OpenRouter, and the selected model provider. Dost's active archive is kept for up to 1,095 days; delete it in Settings. Provider retention is separate. People profiles, messages, and age-eligibility checks use Firebase. Dost is intended for ages 13 and older; age is not requested for general app access, and teen-safe AI is available. Public People discovery and Explore Plus use a server-issued 18+ age-assurance check, not independent proof of age."
         ),
         ModePrivacyDisclosure(
             PrivacyMode.SHIELD,

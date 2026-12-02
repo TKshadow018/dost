@@ -156,6 +156,7 @@ internal fun PeopleScreen(
     var loadingPeople by remember { mutableStateOf(false) }
     var loadingRequests by remember { mutableStateOf(false) }
     var refreshKey by remember { mutableIntStateOf(0) }
+    var adultEligibilityRetryAttempted by remember(uid) { mutableStateOf(false) }
     var notice by remember { mutableStateOf("") }
     var fatalError by remember { mutableStateOf("") }
     var deleteProfileConfirmation by remember { mutableStateOf(false) }
@@ -465,20 +466,33 @@ internal fun PeopleScreen(
         }
     }
 
-    DisposableEffect(uid, tab) {
+    DisposableEffect(uid, tab, refreshKey) {
         if ((tab != PeopleTab.CHATS && tab != PeopleTab.DISCOVER) || uid.isBlank()) {
             onDispose { }
         } else {
             val registration = try {
                 repository.listenConversations(
                     uid,
-                    onChange = { conversations = it },
+                    onChange = {
+                        conversations = it
+                        fatalError = ""
+                    },
                     onError = {
                         fatalError = peopleFailureMessage(
                             it,
                             language,
                             socialLabel(language, "Could not load conversations.", "কথোপকথন লোড করা যায়নি।", "बातचीत लोड नहीं हो सकी।")
                         )
+                        if (!adultEligibilityRetryAttempted
+                            && it is com.google.firebase.firestore.FirebaseFirestoreException
+                            && it.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED
+                        ) {
+                            adultEligibilityRetryAttempted = true
+                            onRequestAdultEligibility {
+                                adultEligibilityRetryAttempted = false
+                                refreshKey++
+                            }
+                        }
                     }
                 )
             } catch (error: Exception) {
@@ -493,7 +507,7 @@ internal fun PeopleScreen(
         }
     }
 
-    DisposableEffect(uid, tab) {
+    DisposableEffect(uid, tab, refreshKey) {
         if ((tab != PeopleTab.REQUESTS && tab != PeopleTab.DISCOVER) || uid.isBlank()) {
             onDispose { }
         } else {
@@ -503,6 +517,7 @@ internal fun PeopleScreen(
                     uid,
                     onChange = {
                         contactRequests = it
+                        fatalError = ""
                         if (tab == PeopleTab.REQUESTS) loadingRequests = false
                     },
                     onError = {
@@ -511,6 +526,16 @@ internal fun PeopleScreen(
                             language,
                             socialLabel(language, "Could not load contact requests.", "যোগাযোগের অনুরোধ লোড করা যায়নি।", "संपर्क अनुरोध लोड नहीं हो सके।")
                         )
+                        if (!adultEligibilityRetryAttempted
+                            && it is com.google.firebase.firestore.FirebaseFirestoreException
+                            && it.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED
+                        ) {
+                            adultEligibilityRetryAttempted = true
+                            onRequestAdultEligibility {
+                                adultEligibilityRetryAttempted = false
+                                refreshKey++
+                            }
+                        }
                         if (tab == PeopleTab.REQUESTS) loadingRequests = false
                     }
                 )
@@ -3497,14 +3522,16 @@ internal fun socialLabel(language: AppLanguage, english: String, bangla: String,
     AppLanguage.ENGLISH -> english
     AppLanguage.BANGLA -> bangla
     AppLanguage.HINDI -> hindi
-}
+
+    AppLanguage.JAPANESE, AppLanguage.URDU -> english}
 
 private fun formatPeopleMessageTime(timestampMillis: Long, language: AppLanguage): String {
     val locale = when (language) {
         AppLanguage.ENGLISH -> Locale.ENGLISH
         AppLanguage.BANGLA -> Locale.forLanguageTag("bn")
         AppLanguage.HINDI -> Locale.forLanguageTag("hi")
-    }
+
+        AppLanguage.JAPANESE, AppLanguage.URDU -> Locale.ENGLISH}
     return DateFormat.getTimeInstance(DateFormat.SHORT, locale).format(Date(timestampMillis))
 }
 

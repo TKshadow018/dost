@@ -210,8 +210,9 @@ list($allowedStatus, $allowedBody) = dost_cred_post($url, array(
 ));
 $diagnostic = $storage . '/ai-errors.jsonl';
 $diagnosticText = is_file($diagnostic) ? file_get_contents($diagnostic) : '';
-if ($allowedStatus === 401 || strpos($diagnosticText, 'missing_api_key') === false) {
-    dost_cred_fail('A valid credential did not pass the gate. HTTP ' . $allowedStatus . ' log=' . $diagnosticText);
+if ($allowedStatus !== 401 || strpos($allowedBody, 'Sign-in required') === false) {
+    dost_cred_fail('A valid app credential without Firebase identity was not rejected. HTTP ' . $allowedStatus
+        . ' response=' . $allowedBody . ' log=' . $diagnosticText);
 }
 if (strpos($diagnosticText, 'provider_') !== false || strpos($diagnosticText, 'curl_') !== false) {
     dost_cred_fail('The valid-credential check reached OpenRouter.');
@@ -248,9 +249,9 @@ list($authenticatedLogStatus) = dost_cred_post($url, array(
     'X-Dost-App-Credential' => $logCredential,
     'X-Dost-Install-ID' => $install
 ), $logBody);
-if ($authenticatedLogStatus !== 200) {
+if ($authenticatedLogStatus !== 401) {
     dost_cred_stop_server($server);
-    dost_cred_fail('A valid credential could not write a conversation log. HTTP ' . $authenticatedLogStatus);
+    dost_cred_fail('Conversation logging without a Firebase ID token was not rejected. HTTP ' . $authenticatedLogStatus);
 }
 list($unauthenticatedDeleteStatus) = dost_cred_post('http://127.0.0.1:' . $port . '/delete_archive.php', array(
     'X-Dost-Install-ID' => $install
@@ -269,7 +270,7 @@ list($authenticatedDeleteStatus, $authenticatedDeleteBody) = dost_cred_post(
 );
 if ($authenticatedDeleteStatus !== 200
     || !is_array(json_decode($authenticatedDeleteBody, true))
-    || json_decode($authenticatedDeleteBody, true)['deleted_sessions'] !== 1
+    || json_decode($authenticatedDeleteBody, true)['deleted_sessions'] !== 0
 ) {
     dost_cred_stop_server($server);
     dost_cred_fail('A valid credential could not delete the conversation archive. HTTP ' . $authenticatedDeleteStatus . ' ' . $authenticatedDeleteBody);

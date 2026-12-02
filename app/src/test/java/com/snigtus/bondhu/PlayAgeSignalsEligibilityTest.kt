@@ -1,13 +1,13 @@
 package com.snigtus.dost
 
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class PlayAgeSignalsGateTest {
+class PlayAgeSignalsEligibilityTest {
     @Test
-    fun aSharedPlayRangeWithALowerBoundBelowThirteenBlocksTheApp() {
+    fun sharedPlayAgeRangesOnlyAffectAgeRestrictedFeatures() {
         assertTrue(ageSignalBlocksAccess(true, 12))
         assertTrue(ageSignalBlocksAccess(true, 0))
         assertFalse(ageSignalBlocksAccess(false, 12))

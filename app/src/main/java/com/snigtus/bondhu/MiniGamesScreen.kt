@@ -559,7 +559,8 @@ private fun gameText(language: AppLanguage, english: String, bangla: String, hin
     AppLanguage.ENGLISH -> english
     AppLanguage.BANGLA -> bangla
     AppLanguage.HINDI -> hindi
-}
+
+    AppLanguage.JAPANESE, AppLanguage.URDU -> english}
 
 private fun gameTitle(game: MiniGame, language: AppLanguage): String = when (game) {
     MiniGame.NUMBER_GUESS -> gameText(language, "Guess the Number", "সংখ্যা অনুমান", "संख्या का अनुमान")

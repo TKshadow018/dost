@@ -25,6 +25,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -198,11 +199,10 @@ fun AuthScreen(
                             modifier = Modifier.semantics { heading() }
                         )
                         Text(
-                            authLabel(
+                            AppLocalizations.getString(
                                 language,
-                                "লিংক পাঠানো হয়েছে: $email। যাচাই করে ফিরে আসুন।",
-                                "$email पर लिंक भेजा है। सत्यापित करके लौटें।",
-                                "Link sent to $email. Verify it, then return here."
+                                "Link sent to %s. Verify it, then return here.",
+                                email
                             ),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -396,11 +396,8 @@ fun AuthScreen(
     }
 }
 
-private fun authLabel(language: AppLanguage, bangla: String, hindi: String, english: String): String = when (language) {
-    AppLanguage.BANGLA -> bangla
-    AppLanguage.HINDI -> hindi
-    AppLanguage.ENGLISH -> english
-}
+private fun authLabel(language: AppLanguage, bangla: String, hindi: String, english: String): String =
+    AppLocalizations.getString(language, english)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -409,11 +406,7 @@ fun RegisterScreen(language: AppLanguage, name: String, email: String, gender: S
     Scaffold(topBar = {
         TopAppBar(
             title = {
-                Text(when {
-                    language == AppLanguage.BANGLA -> "অ্যাকাউন্ট তৈরি"
-                    hindi -> "खाता बनाएं"
-                    else -> "Create account"
-                })
+                Text(AppLocalizations.getString(language, "Create account"))
             },
             navigationIcon = { DostBackButton(language, onBack) }
         )
@@ -423,23 +416,15 @@ fun RegisterScreen(language: AppLanguage, name: String, email: String, gender: S
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(
-                when {
-                    language == AppLanguage.BANGLA -> "আপনার প্রোফাইল তৈরি করুন"
-                    hindi -> "अपनी प्रोफ़ाइल बनाएं"
-                    else -> "Create your profile"
-                },
+                AppLocalizations.getString(language, "Create your profile"),
                 style = MaterialTheme.typography.headlineSmall
             )
             Text(
-                when {
-                    language == AppLanguage.BANGLA -> "নিজের সম্পর্কে কিছু তথ্য দিন।"
-                    hindi -> "अपने बारे में कुछ जानकारी दें।"
-                    else -> "Tell us a little about yourself."
-                }
+                AppLocalizations.getString(language, "Tell us a little about yourself.")
             )
             requestMessage?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-            OutlinedTextField(name, onNameChange, label = { Text(when { language == AppLanguage.BANGLA -> "নাম"; hindi -> "नाम"; else -> "Name" }) }, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(email, onEmailChange, readOnly = !emailEditable, label = { Text(when { language == AppLanguage.BANGLA -> "ইমেইল"; hindi -> "ईमेल"; else -> "Email" }) }, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
+            OutlinedTextField(name, onNameChange, label = { Text(AppLocalizations.getString(language, "Name")) }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(email, onEmailChange, readOnly = !emailEditable, label = { Text(AppLocalizations.getString(language, "Email")) }, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
             GenderField(gender, onGenderChange, language)
             Button(
                 onClick = onFinish,
@@ -447,17 +432,9 @@ fun RegisterScreen(language: AppLanguage, name: String, email: String, gender: S
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(if (loading) {
-                    when (language) {
-                        AppLanguage.BANGLA -> "অপেক্ষা করুন…"
-                        AppLanguage.HINDI -> "कृपया प्रतीक्षा करें…"
-                        AppLanguage.ENGLISH -> "Please wait…"
-                    }
+                    AppLocalizations.getString(language, "Please wait…")
                 } else {
-                    when {
-                        language == AppLanguage.BANGLA -> "শেষ করুন"
-                        hindi -> "पूरा करें"
-                        else -> "Finish"
-                    }
+                    AppLocalizations.getString(language, "Finish")
                 })
             }
         }
@@ -468,64 +445,28 @@ fun RegisterScreen(language: AppLanguage, name: String, email: String, gender: S
 @Composable
 fun GenderField(value: String, onValueChange: (String) -> Unit, language: AppLanguage = AppLanguage.ENGLISH) {
     var expanded by remember { mutableStateOf(false) }
-    val options = when (language) {
-        AppLanguage.BANGLA -> listOf("নারী", "পুরুষ", "নন-বাইনারি", "বলতে চাই না")
-        AppLanguage.HINDI -> listOf("महिला", "पुरुष", "नॉन-बाइनरी", "बताना पसंद नहीं")
-        AppLanguage.ENGLISH -> listOf("Female", "Male", "Non-binary", "Prefer not to say")
-    }
+    val options = listOf("Female", "Male", "Non-binary", "Prefer not to say")
+        .map { AppLocalizations.getString(language, it) }
     ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = !expanded }) {
-        OutlinedTextField(value, {}, readOnly = true, label = { Text(when (language) { AppLanguage.BANGLA -> "লিঙ্গ"; AppLanguage.HINDI -> "लिंग"; AppLanguage.ENGLISH -> "Gender" }) }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) }, modifier = Modifier.menuAnchor().fillMaxWidth())
+        OutlinedTextField(value, {}, readOnly = true, label = { Text(AppLocalizations.getString(language, "Gender")) }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) }, modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth())
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             options.forEach { option -> DropdownMenuItem(text = { Text(option) }, onClick = { onValueChange(option); expanded = false }) }
         }
     }
 }
 
-fun accountAgeHint(language: AppLanguage): String = when (language) {
-    AppLanguage.BANGLA -> "দোস্ত ১৩ বছর বা তার বেশি বয়সীদের জন্য।"
-    AppLanguage.HINDI -> "दोस्त 13 साल या उससे बड़े लोगों के लिए है।"
-    AppLanguage.ENGLISH -> "Dost is for people 13 and older."
-}
-
-fun accountAgeError(age: String, language: AppLanguage): String? = when (accountAgeResult(age)) {
-    AccountAgeResult.VALID, AccountAgeResult.EMPTY -> null
-    AccountAgeResult.UNDER_MINIMUM -> when (language) {
-        AppLanguage.BANGLA -> "অ্যাকাউন্ট তৈরি করতে কমপক্ষে ১৩ বছর বয়স লাগবে।"
-        AppLanguage.HINDI -> "खाता बनाने के लिए कम से कम 13 साल की उम्र होनी चाहिए।"
-        AppLanguage.ENGLISH -> "You need to be 13 or older to create an account."
-    }
-    AccountAgeResult.NOT_A_WHOLE_NUMBER -> when (language) {
-        AppLanguage.BANGLA -> "বয়স পুরো সংখ্যায় লিখুন।"
-        AppLanguage.HINDI -> "उम्र पूरे अंकों में लिखें।"
-        AppLanguage.ENGLISH -> "Enter your age as a whole number of years."
-    }
-    AccountAgeResult.ABOVE_MAXIMUM -> when (language) {
-        AppLanguage.BANGLA -> "বয়স ১২০-এর বেশি হতে পারবে না।"
-        AppLanguage.HINDI -> "उम्र 120 से ज़्यादा नहीं हो सकती।"
-        AppLanguage.ENGLISH -> "Enter an age of 120 or less."
-    }
-}
+fun audienceAgeNotice(language: AppLanguage): String =
+    AppLocalizations.getString(language, "Dost is intended for people aged 13 and older.")
 
 fun friendAgeError(age: String, language: AppLanguage): String? {
     if (age.isBlank() || friendAgeResult(age) == AccountAgeResult.VALID) return null
-    return when (language) {
-        AppLanguage.BANGLA -> "বন্ধুর বয়স ১৮ থেকে ১২০-এর মধ্যে একটি পুরো সংখ্যা লিখুন।"
-        AppLanguage.HINDI -> "दोस्त की उम्र 18 से 120 के बीच एक पूरी संख्या लिखें।"
-        AppLanguage.ENGLISH -> "Enter the friend's age as a whole number from 18 to 120."
-    }
+    return AppLocalizations.getString(language, "Enter the friend's age as a whole number from 18 to 120.")
 }
 
 fun friendUnder18RomanceNote(age: String, language: AppLanguage): String? {
     if (friendAgeResult(age) != AccountAgeResult.VALID || !isUnderRomanceAge(age)) return null
-    return when (language) {
-        AppLanguage.BANGLA -> "এই বন্ধুর বয়স ১৮-এর কম, তাই ভালোবাসার মাপকাঠি বন্ধ থাকবে।"
-        AppLanguage.HINDI -> "इस दोस्त की उम्र 18 से कम है, इसलिए प्रेम मीटर बंद रहेगा।"
-        AppLanguage.ENGLISH -> "This friend is under 18, so the love meter stays off."
-    }
+    return AppLocalizations.getString(language, "This friend is under 18, so the love meter stays off.")
 }
 
-fun userUnder18RomanceNote(language: AppLanguage): String = when (language) {
-    AppLanguage.BANGLA -> "তোমার বয়স ১৮-এর কম, তাই সব বন্ধুর সঙ্গে ভালোবাসার মাপকাঠি বন্ধ থাকবে।"
-    AppLanguage.HINDI -> "आपकी उम्र 18 से कम है, इसलिए हर दोस्त के साथ प्रेम मीटर बंद रहेगा।"
-    AppLanguage.ENGLISH -> "You are under 18, so the love meter stays off with every friend."
-}
+fun userUnder18RomanceNote(language: AppLanguage): String =
+    AppLocalizations.getString(language, "You are under 18, so the love meter stays off with every friend.")

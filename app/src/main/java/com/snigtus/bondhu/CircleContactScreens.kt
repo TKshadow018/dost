@@ -27,6 +27,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
@@ -111,8 +112,20 @@ internal fun CircleContactsPanel(
     }
 
     DisposableEffect(uid) {
-        val contactsReg = repository.listenCircleContacts(uid, { notice = it.message.orEmpty() }) { contacts = it }
-        val chatsReg = repository.listenCircleDirectChats(uid, { notice = it.message.orEmpty() }) { chats = it }
+        val contactsReg = repository.listenCircleContacts(uid, {
+            notice = peopleFailureMessage(
+                it,
+                language,
+                socialLabel(language, "Could not load Circle contacts.", "Circle পরিচিতি লোড করা যায়নি।", "Circle संपर्क लोड नहीं हो सके।")
+            )
+        }) { contacts = it }
+        val chatsReg = repository.listenCircleDirectChats(uid, {
+            notice = peopleFailureMessage(
+                it,
+                language,
+                socialLabel(language, "Could not load Circle chats.", "Circle চ্যাট লোড করা যায়নি।", "Circle चैट लोड नहीं हो सकीं।")
+            )
+        }) { chats = it }
         onDispose {
             contactsReg.remove()
             chatsReg.remove()
@@ -243,6 +256,37 @@ internal fun CircleContactsPanel(
         ) { Text(socialLabel(language, "Create QR and invite link", "QR ও আমন্ত্রণ লিংক তৈরি করুন", "QR और आमंत्रण लिंक बनाएँ")) }
         if (inviteLink.isNotBlank()) {
             Text(inviteLink)
+            TextButton(
+                enabled = !busy,
+                onClick = {
+                    val token = parseCircleInviteToken(inviteLink)
+                    if (token == null) {
+                        notice = socialLabel(language, "That invite link is invalid.", "আমন্ত্রণ লিংকটি অবৈধ।", "आमंत्रण लिंक अमान्य है।")
+                    } else {
+                        scope.launch {
+                            busy = true
+                            try {
+                                repository.revokeCircleInviteLink(uid, token)
+                                inviteLink = ""
+                                notice = socialLabel(language, "Invite link revoked.", "আমন্ত্রণ লিংক বাতিল করা হয়েছে।", "आमंत्रण लिंक रद्द कर दिया गया।")
+                            } catch (error: Exception) {
+                                notice = peopleFailureMessage(
+                                    error,
+                                    language,
+                                    socialLabel(language, "Could not revoke that invite link.", "আমন্ত্রণ লিংক বাতিল করা যায়নি।", "आमंत्रण लिंक रद्द नहीं हो सका।")
+                                )
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    }
+                }
+            ) {
+                Text(
+                    socialLabel(language, "Revoke invite link", "আমন্ত্রণ লিংক বাতিল করুন", "आमंत्रण लिंक रद्द करें"),
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
             qr?.let {
                 Image(bitmap = it, contentDescription = socialLabel(language, "Your Circle invite QR code", "আপনার Circle আমন্ত্রণ QR", "आपका Circle आमंत्रण QR"), modifier = Modifier.size(220.dp), contentScale = ContentScale.Fit)
             }
@@ -371,7 +415,13 @@ internal fun CircleDirectChatScreen(
     var typingMembers by remember(chat.id) { mutableStateOf(emptyList<Pair<String, Long>>()) }
 
     DisposableEffect(uid, chat.id) {
-        val messageReg = repository.listenCircleDirectMessages(uid, chat.id, { notice = it.message.orEmpty() }) { messages = it }
+        val messageReg = repository.listenCircleDirectMessages(uid, chat.id, {
+            notice = peopleFailureMessage(
+                it,
+                language,
+                socialLabel(language, "Could not load Circle messages.", "Circle বার্তা লোড করা যায়নি।", "Circle संदेश लोड नहीं हो सके।")
+            )
+        }) { messages = it }
         val typingReg = repository.listenCircleDirectTyping(uid, chat.id, { }) { typingMembers = it }
         onDispose {
             messageReg.remove()

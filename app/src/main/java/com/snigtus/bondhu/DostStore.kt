@@ -27,6 +27,9 @@ private const val SYSTEM_FRIEND_PASS_KEY_PREFIX = "system_friend_passed_at_"
 internal const val SYSTEM_FRIEND_PASS_DURATION_MILLIS = 7L * 24L * 60L * 60L * 1000L
 private const val PEOPLE_PROFILE_PASS_KEY_PREFIX = "people_profile_passed_at_"
 internal const val PEOPLE_PROFILE_PASS_DURATION_MILLIS = 90L * 24L * 60L * 60L * 1000L
+internal const val BIRTH_MONTH_KEY = "birth_month"
+internal const val BIRTH_YEAR_KEY = "birth_year"
+internal const val AGE_COHORT_KEY = "dost_age_cohort"
 internal const val LEGACY_PROFILE_NAMESPACE = "legacy"
 private const val ACCOUNT_REGISTRY_PREFERENCES = "dost_account_registry"
 private const val ACTIVE_PROFILE_NAMESPACE = "active_profile_namespace"
@@ -63,11 +66,7 @@ internal fun activeProfilePreferences(context: Context): SharedPreferences =
 
 internal fun languageForActiveProfile(context: Context): AppLanguage {
     val preferences = activeProfilePreferences(context)
-    return when (preferences.getString("language", "bn")) {
-        "en" -> AppLanguage.ENGLISH
-        "hi" -> AppLanguage.HINDI
-        else -> AppLanguage.BANGLA
-    }
+    return AppLanguage.fromStorageCode(preferences.getString("language", "bn")) ?: AppLanguage.BANGLA
 }
 
 private fun profilePreferences(context: Context, namespace: String): SharedPreferences =
@@ -158,6 +157,9 @@ internal fun isPeopleProfilePassActive(passedAtMillis: Long, nowMillis: Long): B
     passedAtMillis > 0L
         && passedAtMillis <= nowMillis
         && nowMillis - passedAtMillis < PEOPLE_PROFILE_PASS_DURATION_MILLIS
+
+internal fun backupAccountAgeIsValid(age: String): Boolean =
+    age.isBlank() || accountAgeResult(age) == AccountAgeResult.VALID
 
 class DostStore(context: Context, requestedProfileNamespace: String? = null) {
     private val context = context
@@ -420,9 +422,14 @@ class DostStore(context: Context, requestedProfileNamespace: String? = null) {
         preferences.edit().putBoolean("people_call_alerts_enabled", enabled).apply()
     }
     fun peopleMessageNotificationsEnabled(): Boolean =
-        preferences.getBoolean("people_message_notifications_enabled", false)
+        preferences.getBoolean("people_message_notifications_enabled", true)
     fun setPeopleMessageNotificationsEnabled(enabled: Boolean) {
         preferences.edit().putBoolean("people_message_notifications_enabled", enabled).apply()
+    }
+    fun peopleMessageNotificationPrompted(): Boolean =
+        preferences.getBoolean("people_message_notification_prompted", false)
+    fun setPeopleMessageNotificationPrompted() {
+        preferences.edit().putBoolean("people_message_notification_prompted", true).apply()
     }
     fun circleReadReceiptsEnabled(): Boolean =
         preferences.getBoolean("circle_read_receipts_enabled", true)
@@ -662,16 +669,8 @@ class DostStore(context: Context, requestedProfileNamespace: String? = null) {
                 put("gender", userGender())
             })
             put("settings", JSONObject().apply {
-                put("language", when (language()) {
-                    AppLanguage.BANGLA -> "bn"
-                    AppLanguage.HINDI -> "hi"
-                    AppLanguage.ENGLISH -> "en"
-                })
-                put("chatLanguage", if (!hasCustomChatLanguage()) "" else when (chatLanguage()) {
-                    AppLanguage.BANGLA -> "bn"
-                    AppLanguage.HINDI -> "hi"
-                    AppLanguage.ENGLISH -> "en"
-                })
+                put("language", language().storageCode)
+                put("chatLanguage", if (!hasCustomChatLanguage()) "" else chatLanguage().storageCode)
                 put("showFriendCount", showFriendCount())
                 put("timeZone", userTimeZoneId())
                 put("model", aiModel())
@@ -695,18 +694,18 @@ class DostStore(context: Context, requestedProfileNamespace: String? = null) {
         val age = backupString(profile, "age", 3).trim()
         val gender = backupString(profile, "gender", 100).trim()
         require(name.isNotEmpty() && email.isNotEmpty() && gender.isNotEmpty()
-            && accountAgeResult(age) == AccountAgeResult.VALID
+            && backupAccountAgeIsValid(age)
         ) { "The backup profile is invalid." }
 
         val settings = backup.getJSONObject("settings")
         val language = backupString(settings, "language", 2)
-        require(language in setOf("bn", "hi", "en")) { "The backup language is invalid." }
+        require(AppLanguage.fromStorageCode(language) != null) { "The backup language is invalid." }
         val chatLanguage = if (settings.has("chatLanguage") && !settings.isNull("chatLanguage")) {
             backupString(settings, "chatLanguage", 2)
         } else {
             ""
         }
-        require(chatLanguage.isEmpty() || chatLanguage in setOf("bn", "hi", "en")) {
+        require(chatLanguage.isEmpty() || AppLanguage.fromStorageCode(chatLanguage) != null) {
             "The backup chat language is invalid."
         }
         val showFriendCount = settings.optBoolean(
@@ -1842,11 +1841,8 @@ class DostStore(context: Context, requestedProfileNamespace: String? = null) {
         saveUserMemories(friendId, mergeUserMemories(loadUserMemories(friendId), newMemories))
     }
 
-    fun language(): AppLanguage = when (preferences.getString("language", "bn")) {
-        "hi" -> AppLanguage.HINDI
-        "en" -> AppLanguage.ENGLISH
-        else -> AppLanguage.BANGLA
-    }
+    fun language(): AppLanguage =
+        AppLanguage.fromStorageCode(preferences.getString("language", "bn")) ?: AppLanguage.BANGLA
     fun themePreset(): DostThemePreset =
         DostThemePreset.fromStorage(preferences.getString("app_theme_preset", null))
 
@@ -1855,25 +1851,14 @@ class DostStore(context: Context, requestedProfileNamespace: String? = null) {
     }
 
     fun saveLanguage(language: AppLanguage) {
-        preferences.edit().putString("language", when (language) {
-            AppLanguage.BANGLA -> "bn"
-            AppLanguage.HINDI -> "hi"
-            AppLanguage.ENGLISH -> "en"
-        }).apply()
+        preferences.edit().putString("language", language.storageCode).apply()
     }
-    fun chatLanguage(): AppLanguage = when (preferences.getString("chat_language", null)) {
-        "bn" -> AppLanguage.BANGLA
-        "hi" -> AppLanguage.HINDI
-        "en" -> AppLanguage.ENGLISH
-        else -> language()
-    }
-    fun hasCustomChatLanguage(): Boolean = preferences.getString("chat_language", null) in setOf("bn", "hi", "en")
+    fun chatLanguage(): AppLanguage =
+        AppLanguage.fromStorageCode(preferences.getString("chat_language", null)) ?: language()
+    fun hasCustomChatLanguage(): Boolean =
+        AppLanguage.fromStorageCode(preferences.getString("chat_language", null)) != null
     fun saveChatLanguage(language: AppLanguage) {
-        preferences.edit().putString("chat_language", when (language) {
-            AppLanguage.BANGLA -> "bn"
-            AppLanguage.HINDI -> "hi"
-            AppLanguage.ENGLISH -> "en"
-        }).apply()
+        preferences.edit().putString("chat_language", language.storageCode).apply()
     }
     fun showFriendCount(): Boolean =
         preferences.getBoolean(
