@@ -108,8 +108,12 @@ android {
             signingConfig signingConfigs.release
             minifyEnabled true
             shrinkResources true
-            firebaseCrashlytics {
-                mappingFileUploadEnabled = project.findProperty("skipCrashlyticsMappingUpload") != "true"
+            // The Crashlytics extension only exists when google-services.json applied the plugin
+            // (debug/unit-test builds and CI's unit-test job have no Firebase config).
+            if (firebaseConfigFile.isFile()) {
+                firebaseCrashlytics {
+                    mappingFileUploadEnabled = project.findProperty("skipCrashlyticsMappingUpload") != "true"
+                }
             }
             ndk {
                 debugSymbolLevel 'FULL'

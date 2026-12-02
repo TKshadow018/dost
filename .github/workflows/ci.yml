@@ -22,8 +22,10 @@ jobs:
           java-version: "25"
           cache: gradle
       - uses: android-actions/setup-android@v3
-      - name: Install Android 37 SDK
-        run: sdkmanager "platforms;android-37"
+        with:
+          # The action's default package list includes the removed "tools" package, which makes
+          # sdkmanager exit 1. Install only what the build needs. AGP resolves compileSdk 37 as android-37.0.
+          packages: "platform-tools platforms;android-37.0"
       - uses: gradle/actions/setup-gradle@v4
       - name: Run unit tests and assemble debug APK
         run: bash ./gradlew :app:testDebugUnitTest :app:assembleDebug
@@ -42,8 +44,10 @@ jobs:
           java-version: "25"
           cache: gradle
       - uses: android-actions/setup-android@v3
-      - name: Install Android 37 SDK
-        run: sdkmanager "platforms;android-37"
+        with:
+          # The action's default package list includes the removed "tools" package, which makes
+          # sdkmanager exit 1. Install only what the build needs. AGP resolves compileSdk 37 as android-37.0.
+          packages: "platform-tools platforms;android-37.0"
       - uses: gradle/actions/setup-gradle@v4
       - name: Prepare CI-only Firebase config and signing key
         run: |
