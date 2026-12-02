@@ -62,12 +62,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import com.snigtus.dost.ui.theme.DostAuthBorder
-import com.snigtus.dost.ui.theme.DostAuthCanvas
-import com.snigtus.dost.ui.theme.DostAuthInk
-import com.snigtus.dost.ui.theme.DostAuthMuted
-import com.snigtus.dost.ui.theme.DostAuthTint
-import com.snigtus.dost.ui.theme.DostTeal
 
 @Composable
 fun AuthScreen(
@@ -99,7 +93,6 @@ fun AuthScreen(
         is AuthRequestState.Success -> requestState.message.takeIf { mode == AuthMode.FORGOT_PASSWORD || mode == AuthMode.VERIFY_EMAIL }
         else -> null
     }
-
     LaunchedEffect(mode, initialEmail) {
         localError = null
         if (mode == AuthMode.VERIFY_EMAIL) {
@@ -145,126 +138,95 @@ fun AuthScreen(
         modifier = Modifier
             .fillMaxSize()
             .imePadding()
-            .background(Brush.verticalGradient(listOf(DostAuthCanvas, DostAuthTint, DostAuthCanvas)))
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        MaterialTheme.colorScheme.background,
+                        MaterialTheme.colorScheme.surface,
+                        MaterialTheme.colorScheme.background
+                    )
+                )
+            )
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 28.dp),
+                .padding(horizontal = 20.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
             androidx.compose.foundation.Image(
                 painter = painterResource(R.drawable.logo1),
                 contentDescription = authLabel(language, "দোস্তের লোগো", "दोस्त का लोगो", "Dost logo"),
-                modifier = Modifier.size(72.dp)
-            )
-            Text(
-                text = authLabel(language, "দোস্ত", "दोस्त", "Dost"),
-                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                color = DostAuthInk,
-                modifier = Modifier.semantics { heading() }
-            )
-            Text(
-                text = authLabel(
-                    language,
-                    "একটু কথা, একটু বোঝাপড়া—শুধু তোমার জন্য।",
-                    "थोड़ी बातचीत, थोड़ी समझ—सिर्फ़ आपके लिए।",
-                    "A little conversation, a little understanding—just for you."
-                ),
-                style = MaterialTheme.typography.bodyMedium,
-                color = DostAuthMuted,
-                modifier = Modifier.padding(top = 4.dp, bottom = 22.dp)
+                modifier = Modifier.size(56.dp).padding(bottom = 16.dp)
             )
 
             Surface(
                 modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth(),
-                shape = RoundedCornerShape(28.dp),
-                color = Color.White,
-                contentColor = DostAuthInk,
+                shape = MaterialTheme.shapes.extraLarge,
+                color = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.onSurface,
                 shadowElevation = 8.dp,
-                border = BorderStroke(1.dp, DostAuthBorder)
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
                 Column(
-                    modifier = Modifier.padding(24.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     if (mode == AuthMode.FORGOT_PASSWORD) {
                         Text(
                             authLabel(language, "পাসওয়ার্ড রিসেট", "पासवर्ड रीसेट करें", "Reset your password"),
                             style = MaterialTheme.typography.headlineSmall,
-                            color = DostAuthInk,
+                            color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.semantics { heading() }
                         )
                         Text(
                             authLabel(
                                 language,
-                                "তোমার ইমেইলে রিসেট করার লিংক পাঠাব।",
-                                "हम आपके ईमेल पर रीसेट लिंक भेजेंगे।",
-                                "We’ll send a reset link to your email."
+                                "ইমেইলে রিসেট লিংক পাঠাব।",
+                                "ईमेल पर रीसेट लिंक भेजेंगे।",
+                                "We’ll email a reset link."
                             ),
-                            color = DostAuthMuted
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     } else if (mode == AuthMode.VERIFY_EMAIL) {
                         Text(
                             authLabel(language, "ইমেইল যাচাই করুন", "ईमेल सत्यापित करें", "Verify your email"),
                             style = MaterialTheme.typography.headlineSmall,
-                            color = DostAuthInk,
+                            color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.semantics { heading() }
                         )
                         Text(
                             authLabel(
                                 language,
-                                "যাচাইকরণ লিংক পাঠানো হয়েছে। ইমেইল যাচাই করে এখানে ফিরে আসুন: $email",
-                                "सत्यापन लिंक भेज दिया गया है। ईमेल सत्यापित करके यहाँ लौटें: $email",
-                                "A verification link was sent. Verify your email, then return here: $email"
+                                "লিংক পাঠানো হয়েছে: $email। যাচাই করে ফিরে আসুন।",
+                                "$email पर लिंक भेजा है। सत्यापित करके लौटें।",
+                                "Link sent to $email. Verify it, then return here."
                             ),
-                            color = DostAuthMuted
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     } else {
                         Text(
-                            authLabel(language, "তোমার দোস্তের কাছে ফিরে এসো", "अपने दोस्त के पास लौटें", "Come on in"),
+                            if (mode == AuthMode.SIGN_IN) {
+                                authLabel(language, "আবার স্বাগতম", "वापस स्वागत है", "Welcome back")
+                            } else {
+                                authLabel(language, "অ্যাকাউন্ট তৈরি করুন", "खाता बनाएँ", "Create account")
+                            },
                             style = MaterialTheme.typography.headlineSmall,
-                            color = DostAuthInk,
+                            color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.semantics { heading() }
                         )
                         Text(
                             authLabel(
                                 language,
-                                "তোমার অ্যাকাউন্টে ঢুকো, অথবা নতুন করে শুরু করো।",
-                                "अपने खाते में आएँ या नई शुरुआत करें।",
-                                "Sign in to your account, or create a new one."
+                                "এই ডিভাইসে প্রতিটি অ্যাকাউন্টের চ্যাট আলাদা থাকে।",
+                                "इस डिवाइस पर हर खाते की चैट अलग रहती हैं।",
+                                "Chats stay separate for each account on this device."
                             ),
-                            color = DostAuthMuted
-                        )
-                        Text(
-                            authLabel(
-                                language,
-                                "প্রতিটি অ্যাকাউন্টের জন্য এই ডিভাইসে আলাদা লোকাল প্রোফাইল থাকে। অ্যাকাউন্ট বদলালে চ্যাট, বন্ধু বা স্মৃতি স্থানান্তর বা সিঙ্ক হয় না; আগের ডেটা দেখতে সেই অ্যাকাউন্টে ফিরে সাইন ইন করুন। Settings থেকে এনক্রিপ্ট করা ব্যাকআপ রপ্তানি বা আমদানি করুন।",
-                                "हर खाते की इस डिवाइस पर अलग स्थानीय प्रोफ़ाइल होती है। खाते बदलने से चैट, दोस्त या यादें स्थानांतरित या सिंक नहीं होतीं; पुराना डेटा देखने के लिए उसी खाते में फिर साइन इन करें। Settings से एन्क्रिप्टेड बैकअप export या import करें।",
-                                "Each account has a separate local profile on this device. Switching accounts does not move or sync chats, friends, or memories; sign back in to an account to use its data. Use Settings to export or import an encrypted backup."
-                            ),
-                            color = DostAuthMuted,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.bodySmall
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (mode == AuthMode.SIGN_IN) {
-                                Button(onClick = { onModeChange(AuthMode.SIGN_IN); localError = null; dismissRequestMessage = true }, modifier = Modifier.weight(1f).height(48.dp), colors = ButtonDefaults.buttonColors(containerColor = DostTeal, contentColor = Color.White)) {
-                                    Text(authLabel(language, "লগ ইন", "लॉग इन", "Sign in"))
-                                }
-                                OutlinedButton(onClick = { onModeChange(AuthMode.CREATE_ACCOUNT); localError = null; dismissRequestMessage = true }, modifier = Modifier.weight(1f).height(48.dp), colors = ButtonDefaults.outlinedButtonColors(contentColor = DostTeal)) {
-                                    Text(authLabel(language, "নতুন অ্যাকাউন্ট", "नया खाता", "Create account"))
-                                }
-                            } else {
-                                OutlinedButton(onClick = { onModeChange(AuthMode.SIGN_IN); localError = null; dismissRequestMessage = true }, modifier = Modifier.weight(1f).height(48.dp), colors = ButtonDefaults.outlinedButtonColors(contentColor = DostTeal)) {
-                                    Text(authLabel(language, "লগ ইন", "लॉग इन", "Sign in"))
-                                }
-                                Button(onClick = { onModeChange(AuthMode.CREATE_ACCOUNT); localError = null; dismissRequestMessage = true }, modifier = Modifier.weight(1f).height(48.dp), colors = ButtonDefaults.buttonColors(containerColor = DostTeal, contentColor = Color.White)) {
-                                    Text(authLabel(language, "নতুন অ্যাকাউন্ট", "नया खाता", "Create account"))
-                                }
-                            }
-                        }
                     }
 
                     if (mode != AuthMode.FORGOT_PASSWORD && mode != AuthMode.VERIFY_EMAIL) {
@@ -276,10 +238,10 @@ fun AuthScreen(
                                 onGoogleSignIn()
                             },
                             enabled = googleSignInEnabled && !loading,
-                            modifier = Modifier.fillMaxWidth().height(52.dp),
-                            shape = RoundedCornerShape(16.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = DostAuthInk),
-                            border = BorderStroke(1.dp, DostAuthBorder)
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                            shape = MaterialTheme.shapes.medium,
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                         ) {
                             Text("G", color = Color(0xFF4285F4), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                             Text(
@@ -291,20 +253,20 @@ fun AuthScreen(
                             Text(
                                 authLabel(
                                     language,
-                                    "Google সাইন-ইন চালু করতে Firebase-এর ওয়েব OAuth ক্লায়েন্ট সেট করুন।",
-                                    "Google साइन-इन चालू करने के लिए Firebase वेब OAuth क्लाइंट सेट करें।",
-                                    "Google sign-in needs a Firebase web OAuth client ID."
+                                    "Google সাইন-ইন চালু নেই।",
+                                    "Google साइन-इन उपलब्ध नहीं है।",
+                                    "Google sign-in is unavailable."
                                 ),
-                                color = DostAuthMuted,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
                     }
                     if (mode != AuthMode.FORGOT_PASSWORD && mode != AuthMode.VERIFY_EMAIL) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            HorizontalDivider(modifier = Modifier.weight(1f), color = DostAuthBorder)
-                            Text(authLabel(language, "অথবা ইমেইল", "या ईमेल", "or email"), color = DostAuthMuted, style = MaterialTheme.typography.labelMedium)
-                            HorizontalDivider(modifier = Modifier.weight(1f), color = DostAuthBorder)
+                            HorizontalDivider(modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.outlineVariant)
+                            Text(authLabel(language, "অথবা ইমেইল", "या ईमेल", "or email"), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+                            HorizontalDivider(modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.outlineVariant)
                         }
                     }
 
@@ -312,7 +274,7 @@ fun AuthScreen(
                         value = email,
                         onValueChange = { email = it; localError = null; dismissRequestMessage = true },
                         label = { Text(authLabel(language, "ইমেইল", "ईमेल", "Email address")) },
-                        leadingIcon = { Text("@", color = DostAuthMuted) },
+                        leadingIcon = { Text("@", color = MaterialTheme.colorScheme.onSurfaceVariant) },
                         singleLine = true,
                         enabled = !loading && mode != AuthMode.VERIFY_EMAIL,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = if (mode == AuthMode.FORGOT_PASSWORD || mode == AuthMode.VERIFY_EMAIL) ImeAction.Done else ImeAction.Next),
@@ -320,7 +282,7 @@ fun AuthScreen(
                             onNext = { passwordFocusRequester.requestFocus() },
                             onDone = { submit() }
                         ),
-                        shape = RoundedCornerShape(16.dp),
+                        shape = MaterialTheme.shapes.medium,
                         modifier = Modifier.fillMaxWidth()
                     )
 
@@ -339,7 +301,7 @@ fun AuthScreen(
                             },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                             keyboardActions = KeyboardActions(onDone = { submit() }),
-                            shape = RoundedCornerShape(16.dp),
+                            shape = MaterialTheme.shapes.medium,
                             modifier = Modifier.fillMaxWidth().focusRequester(passwordFocusRequester)
                         )
                     }
@@ -347,7 +309,7 @@ fun AuthScreen(
                     (localError ?: requestMessage)?.let { message ->
                         Text(
                             message,
-                            color = if (requestState is AuthRequestState.Success && localError == null) DostTeal else MaterialTheme.colorScheme.error,
+                            color = if (requestState is AuthRequestState.Success && localError == null) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                         )
@@ -356,11 +318,11 @@ fun AuthScreen(
                         Text(
                             authLabel(
                                 language,
-                                "ইমেইল সাইন-ইন চালু করতে Firebase Authentication সেট আপ করুন।",
-                                "ईमेल साइन-इन चालू करने के लिए Firebase Authentication सेट अप करें।",
-                                "Set up Firebase Authentication to enable email sign-in."
+                                "ইমেইল সাইন-ইন চালু নেই।",
+                                "ईमेल साइन-इन उपलब्ध नहीं है।",
+                                "Email sign-in is unavailable."
                             ),
-                            color = DostAuthMuted,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
@@ -368,12 +330,19 @@ fun AuthScreen(
                     Button(
                         onClick = { submit() },
                         enabled = emailSignInEnabled && !loading,
-                        modifier = Modifier.fillMaxWidth().height(54.dp),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = DostTeal, contentColor = Color.White)
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        shape = MaterialTheme.shapes.medium,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        )
                     ) {
                         if (loading) {
-                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
                         } else {
                             Text(
                                 when (mode) {
@@ -394,6 +363,13 @@ fun AuthScreen(
                         ) {
                             Text(authLabel(language, "পাসওয়ার্ড ভুলে গেছ?", "पासवर्ड भूल गए?", "Forgot password?"))
                         }
+                        TextButton(
+                            onClick = { onModeChange(AuthMode.CREATE_ACCOUNT); localError = null; dismissRequestMessage = true },
+                            enabled = !loading,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(authLabel(language, "নতুন? অ্যাকাউন্ট তৈরি করুন", "नए हैं? खाता बनाएँ", "New here? Create an account"))
+                        }
                     } else if (mode == AuthMode.FORGOT_PASSWORD) {
                         TextButton(onClick = { onModeChange(AuthMode.SIGN_IN); localError = null; dismissRequestMessage = true }, enabled = !loading, modifier = Modifier.fillMaxWidth()) {
                             Text(authLabel(language, "লগ ইন-এ ফিরে যান", "लॉग इन पर वापस जाएँ", "Back to sign in"))
@@ -405,12 +381,14 @@ fun AuthScreen(
                         TextButton(onClick = { onModeChange(AuthMode.SIGN_IN); localError = null; dismissRequestMessage = true }, enabled = !loading, modifier = Modifier.fillMaxWidth()) {
                             Text(authLabel(language, "লগ ইন-এ ফিরে যান", "लॉग इन पर वापस जाएँ", "Back to sign in"))
                         }
-                    } else {
-                        Text(
-                            authLabel(language, "পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের রাখুন।", "पासवर्ड कम से कम 6 अक्षरों का रखें।", "Use at least 6 characters for your password."),
-                            color = DostAuthMuted,
-                            style = MaterialTheme.typography.bodySmall
-                        )
+                    } else if (mode == AuthMode.CREATE_ACCOUNT) {
+                        TextButton(
+                            onClick = { onModeChange(AuthMode.SIGN_IN); localError = null; dismissRequestMessage = true },
+                            enabled = !loading,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(authLabel(language, "অ্যাকাউন্ট আছে? লগ ইন", "खाता है? साइन इन करें", "Already have an account? Sign in"))
+                        }
                     }
                 }
             }

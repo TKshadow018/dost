@@ -50,10 +50,12 @@ if (!is_string($serviceToken)) {
 }
 $isCipher = isset($request['cipher']) && $request['cipher'] === true;
 $isCircleGroup = isset($request['circle_group']) && $request['circle_group'] === true;
+$isCircleGroupUnverified = isset($request['circle_group_unverified'])
+    && $request['circle_group_unverified'] === true;
 $isCircleDirect = isset($request['circle_direct']) && $request['circle_direct'] === true;
 $isCircle = $isCircleGroup || $isCircleDirect;
 $chatPath = $isCircleGroup
-    ? 'circleGroups/' . $request['chat_id']
+    ? ($isCircleGroupUnverified ? 'unverifiedCircleGroups/' : 'circleGroups/') . $request['chat_id']
     : ($isCircleDirect
         ? 'circleDirectChats/' . $request['chat_id']
         : ($isCipher ? 'cipherChats/' . $request['chat_id'] : 'peopleChats/' . $request['chat_id']));
@@ -93,17 +95,27 @@ $recipientUids = $isCircleGroup
     }))
     : array($members[0] === $uid ? $members[1] : $members[0]);
 $now = time();
-$eligibleUser = $isCipher || $isCircle
-    ? dost_call_user_is_cipher_eligible($settings['project_id'], $serviceToken, $uid)
-    : dost_call_user_is_eligible($settings['project_id'], $serviceToken, $uid, $now);
+$senderCircleCohort = '';
+if ($isCircleGroupUnverified || $isCircleDirect) {
+    $senderCircleCohort = dost_call_user_circle_cohort($settings['project_id'], $serviceToken, $uid);
+}
+$eligibleUser = $isCircleGroupUnverified
+    ? $senderCircleCohort === 'unverified'
+    : ($isCircleDirect
+        ? in_array($senderCircleCohort, array('unverified', 'teen', 'adult'), true)
+        : ($isCipher || $isCircle
+            ? dost_call_user_is_cipher_eligible($settings['project_id'], $serviceToken, $uid)
+            : dost_call_user_is_eligible($settings['project_id'], $serviceToken, $uid, $now)));
 if (!$eligibleUser) {
     dost_call_respond(403, array('error' => 'This message is not available'));
 }
 if (!$isCircleGroup) {
     $peerUid = $recipientUids[0];
-    $eligiblePeer = ($isCipher || $isCircleDirect)
-        ? dost_call_user_is_cipher_eligible($settings['project_id'], $serviceToken, $peerUid)
-        : dost_call_user_is_eligible($settings['project_id'], $serviceToken, $peerUid, $now);
+    $eligiblePeer = $isCircleDirect
+        ? dost_call_user_circle_cohort($settings['project_id'], $serviceToken, $peerUid) === $senderCircleCohort
+        : ($isCipher
+            ? dost_call_user_is_cipher_eligible($settings['project_id'], $serviceToken, $peerUid)
+            : dost_call_user_is_eligible($settings['project_id'], $serviceToken, $peerUid, $now));
     if (!$eligiblePeer) {
         dost_call_respond(403, array('error' => 'This message is not available'));
     }
@@ -136,7 +148,12 @@ if ($isCipher) {
 }
 $allowedRecipients = array();
 foreach ($recipientUids as $recipientUid) {
-    if ($isCircle
+    if ($isCircleGroupUnverified
+        && dost_call_user_circle_cohort($settings['project_id'], $serviceToken, $recipientUid) !== 'unverified'
+    ) {
+        continue;
+    }
+    if ($isCircleGroup && !$isCircleGroupUnverified
         && !dost_call_user_is_cipher_eligible($settings['project_id'], $serviceToken, $recipientUid)
     ) {
         continue;

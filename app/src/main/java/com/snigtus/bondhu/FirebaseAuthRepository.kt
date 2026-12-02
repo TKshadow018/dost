@@ -6,7 +6,8 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
-import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import androidx.credentials.exceptions.NoCredentialException
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
@@ -32,6 +33,16 @@ class FirebaseAuthRepository(context: Context) {
 
     val currentAccount: AuthAccount?
         get() = auth?.currentUser?.toAuthAccount()
+
+    suspend fun currentCircleAgeCohort(): String {
+        val user = auth?.currentUser ?: return "unverified"
+        val cohort = user.getIdToken(false).awaitTask().claims["dostAgeCohort"] as? String
+        return when (cohort) {
+            "teen", "adult" -> cohort
+            null, CIRCLE_COHORT_UNVERIFIED -> CIRCLE_COHORT_UNVERIFIED
+            else -> throw IOException("Firebase returned an invalid Circle age cohort.")
+        }
+    }
 
     suspend fun currentIdToken(forceRefresh: Boolean = false): String {
         val user = requireAuth().currentUser
@@ -146,11 +157,7 @@ class FirebaseAuthRepository(context: Context) {
 
     suspend fun signInWithGoogle(activity: Activity): AuthAccount {
         check(googleSignInEnabled) { "Google sign-in is not configured." }
-        val option = GetGoogleIdOption.Builder()
-            .setServerClientId(BuildConfig.GOOGLE_WEB_CLIENT_ID)
-            .setFilterByAuthorizedAccounts(false)
-            .setAutoSelectEnabled(false)
-            .build()
+        val option = GetSignInWithGoogleOption.Builder(BuildConfig.GOOGLE_WEB_CLIENT_ID).build()
         val request = GetCredentialRequest.Builder()
             .addCredentialOption(option)
             .build()
@@ -228,6 +235,11 @@ fun authenticationErrorText(language: AppLanguage, error: Throwable): String {
             bangla = "Google সাইন-ইন বাতিল করা হয়েছে।"
             hindi = "Google साइन-इन रद्द कर दिया गया।"
             english = "Google sign-in was cancelled."
+        }
+        error is NoCredentialException -> {
+            bangla = "এই ডিভাইসে Google অ্যাকাউন্ট নেই। সেটিংস থেকে একটি যোগ করে আবার চেষ্টা করুন।"
+            hindi = "इस डिवाइस पर Google खाता नहीं है। सेटिंग्स में खाता जोड़कर फिर कोशिश करें।"
+            english = "No Google account is available on this device. Add one in Android settings, then try again."
         }
         code == "ERROR_INVALID_EMAIL" -> {
             bangla = "একটি সঠিক ইমেইল ঠিকানা লিখুন।"

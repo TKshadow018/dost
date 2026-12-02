@@ -40,7 +40,12 @@ internal class PeopleCallApiClient(
         )
     }
 
-    suspend fun notifyCircleGroupMessage(uid: String, groupId: String, messageId: String) {
+    suspend fun notifyCircleGroupMessage(
+        uid: String,
+        groupId: String,
+        messageId: String,
+        unverified: Boolean
+    ) {
         post(
             uid,
             "people_message_push.php",
@@ -48,6 +53,9 @@ internal class PeopleCallApiClient(
                 .put("chat_id", groupId)
                 .put("message_id", messageId)
                 .put("circle_group", true)
+                .apply {
+                    if (unverified) put("circle_group_unverified", true)
+                }
         )
     }
 

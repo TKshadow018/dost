@@ -2,6 +2,9 @@
 
 package com.snigtus.dost
 
+import com.snigtus.dost.ui.messaging.messageBubbleShape
+import com.snigtus.dost.ui.messaging.messagingThemeTokens
+import com.snigtus.dost.ui.theme.LocalDostThemePreset
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -110,21 +113,29 @@ internal fun PeopleScreen(
     userAge: String,
     userGender: String,
     store: DostStore,
+    circleCohort: String,
     circleMode: Boolean = false,
     onBack: () -> Unit,
     onOpenConversation: (SocialConversation) -> Unit,
     onOpenGroup: (CircleGroup) -> Unit,
     pendingInviteToken: String? = null,
     onConsumedInviteToken: () -> Unit = {},
-    onOpenDirectChat: (CircleDirectChat) -> Unit = {}
+    onOpenDirectChat: (CircleDirectChat) -> Unit = {},
+    onRequestAdultEligibility: (onEligible: () -> Unit) -> Unit
 ) {
     val context = LocalContext.current
     val repository = remember(context) { PeopleRepository(context) }
     val scope = rememberCoroutineScope()
     val cohort = socialAgeCohort(userAge)
-    val teenCircle = circleMode && userAge.toIntOrNull()?.let { it in MINIMUM_ACCOUNT_AGE until ROMANCE_MINIMUM_AGE } == true
+    val teenCircle = circleMode && circleCohort == "teen"
     var tab by rememberSaveable(uid, circleMode, userAge) {
-        mutableStateOf(if (circleMode) PeopleTab.CONTACTS else PeopleTab.DISCOVER)
+        mutableStateOf(
+            when {
+                circleMode -> PeopleTab.CONTACTS
+                cohort != "adult" -> PeopleTab.PROFILE
+                else -> PeopleTab.DISCOVER
+            }
+        )
     }
     var ownProfile by remember(uid) { mutableStateOf<PublicPersonProfile?>(null) }
     val savedDraft = remember(uid) { store.peopleProfileDraft() }
@@ -371,6 +382,13 @@ internal fun PeopleScreen(
             fatalError = ""
             return@LaunchedEffect
         }
+        if (cohort != "adult") {
+            ownProfile = null
+            blockedIds = emptySet()
+            loadingProfile = false
+            fatalError = ""
+            return@LaunchedEffect
+        }
         try {
             ownProfile = repository.getOwnProfile(uid)
             ownProfile?.let {
@@ -392,7 +410,7 @@ internal fun PeopleScreen(
         }
     }
 
-    LaunchedEffect(uid) {
+    LaunchedEffect(uid, circleCohort) {
         if (uid.isBlank() || teenCircle) return@LaunchedEffect
         val notificationsAllowed = ReplyNotifier.canNotify(context)
         callAlertsEnabled = store.peopleCallAlertsEnabled(notificationsAllowed) && notificationsAllowed
@@ -509,13 +527,14 @@ internal fun PeopleScreen(
         }
     }
 
-    DisposableEffect(uid, tab) {
+    DisposableEffect(uid, tab, circleCohort) {
         if (tab != PeopleTab.GROUPS || uid.isBlank()) {
             onDispose { }
         } else {
             val groupsRegistration = try {
                 repository.listenCircleGroups(
                     uid,
+                    circleCohort,
                     onChange = { circleGroups = it },
                     onError = {
                         fatalError = peopleFailureMessage(
@@ -536,6 +555,7 @@ internal fun PeopleScreen(
             val invitesRegistration = try {
                 repository.listenCircleGroupInvites(
                     uid,
+                    circleCohort,
                     onChange = { circleGroupInvites = it },
                     onError = {
                         fatalError = peopleFailureMessage(
@@ -682,7 +702,7 @@ internal fun PeopleScreen(
                 PeopleTab.CONTACTS -> CircleContactsPanel(
                     language = language,
                     uid = uid,
-                    ageCohort = if (teenCircle || cohort == "teen") "teen" else "adult",
+                    ageCohort = circleCohort,
                     store = store,
                     pendingInviteToken = pendingInviteToken,
                     onConsumedInviteToken = onConsumedInviteToken,
@@ -707,31 +727,33 @@ internal fun PeopleScreen(
                     loading = loadingProfile,
                     busy = busy,
                     onPublish = {
-                        if (cohort == null || uid.isBlank()) {
-                            fatalError = socialLabel(language, "A valid account age and Firebase sign-in are required.", "সঠিক অ্যাকাউন্ট বয়স ও Firebase সাইন-ইন প্রয়োজন।", "सही खाता आयु और Firebase साइन-इन आवश्यक है।")
+                        if (uid.isBlank()) {
+                            fatalError = socialLabel(language, "Sign in to Firebase before publishing.", "প্রোফাইল প্রকাশের আগে Firebase-এ সাইন ইন করুন।", "प्रोफ़ाइल प्रकाशित करने से पहले Firebase में साइन इन करें।")
                         } else if (country.isBlank()) {
                             fatalError = socialLabel(language, "Enter your country before publishing.", "প্রকাশের আগে আপনার দেশ লিখুন।", "प्रकाशित करने से पहले अपना देश लिखें।")
                         } else {
-                            busy = true
-                            fatalError = ""
-                            notice = ""
-                            scope.launch {
-                                try {
-                                    val profile = newPublicProfile(
-                                        uid, userName, userAge, userGender, country.trim(),
-                                        bio.trim(), interests.trim(), true, contactPolicy
-                                    )
-                                    repository.saveProfile(profile)
-                                    ownProfile = profile
-                                    notice = socialLabel(language, "Your profile is public to eligible adults.", "আপনার প্রোফাইল যোগ্য প্রাপ্তবয়স্কদের কাছে প্রকাশিত হয়েছে।", "आपकी प्रोफ़ाइल पात्र वयस्कों को दिख रही है।")
-                                } catch (error: Exception) {
-                                    fatalError = peopleFailureMessage(
-                                        error,
-                                        language,
-                                        socialLabel(language, "Could not publish your profile.", "প্রোফাইল প্রকাশ করা যায়নি।", "प्रोफ़ाइल प्रकाशित नहीं हो सकी।")
-                                    )
-                                } finally {
-                                    busy = false
+                            onRequestAdultEligibility {
+                                busy = true
+                                fatalError = ""
+                                notice = ""
+                                scope.launch {
+                                    try {
+                                        val profile = newPublicProfile(
+                                            uid, userName, store.userAge(), userGender, country.trim(),
+                                            bio.trim(), interests.trim(), true, contactPolicy
+                                        )
+                                        repository.saveProfile(profile)
+                                        ownProfile = profile
+                                        notice = socialLabel(language, "Your profile is public to eligible adults.", "আপনার প্রোফাইল যোগ্য প্রাপ্তবয়স্কদের কাছে প্রকাশিত হয়েছে।", "आपकी प्रोफ़ाइल पात्र वयस्कों को दिख रही है।")
+                                    } catch (error: Exception) {
+                                        fatalError = peopleFailureMessage(
+                                            error,
+                                            language,
+                                            socialLabel(language, "Could not publish your profile.", "প্রোফাইল প্রকাশ করা যায়নি।", "प्रोफ़ाइल प्रकाशित नहीं हो सकी।")
+                                        )
+                                    } finally {
+                                        busy = false
+                                    }
                                 }
                             }
                         }
@@ -942,7 +964,7 @@ internal fun PeopleScreen(
                         busy = true
                         scope.launch {
                             try {
-                                repository.createCircleGroup(uid, name)
+                                repository.createCircleGroup(uid, name, circleCohort)
                                 notice = socialLabel(language, "Group created.", "গ্রুপ তৈরি হয়েছে।", "समूह बनाया गया।")
                             } catch (error: Exception) {
                                 fatalError = peopleFailureMessage(
@@ -959,7 +981,7 @@ internal fun PeopleScreen(
                         busy = true
                         scope.launch {
                             try {
-                                repository.inviteCircleGroupMember(uid, groupId, memberUid)
+                                repository.inviteCircleGroupMember(uid, groupId, memberUid, circleCohort)
                                 notice = socialLabel(language, "Invitation sent. They must accept before joining.", "আমন্ত্রণ পাঠানো হয়েছে। যোগ দেওয়ার আগে তাদের গ্রহণ করতে হবে।", "आमंत्रण भेजा गया। जुड़ने से पहले उन्हें स्वीकार करना होगा।")
                             } catch (error: Exception) {
                                 fatalError = peopleFailureMessage(
@@ -976,7 +998,7 @@ internal fun PeopleScreen(
                         busy = true
                         scope.launch {
                             try {
-                                repository.acceptCircleGroupInvite(uid, groupId)
+                                repository.acceptCircleGroupInvite(uid, groupId, circleCohort)
                                 circleGroupInvites = circleGroupInvites.filterNot { it.first == groupId }
                             } catch (error: Exception) {
                                 fatalError = peopleFailureMessage(
@@ -993,7 +1015,7 @@ internal fun PeopleScreen(
                         busy = true
                         scope.launch {
                             try {
-                                repository.renameCircleGroup(uid, groupId, name)
+                                repository.renameCircleGroup(uid, groupId, name, circleCohort)
                             } catch (error: Exception) {
                                 fatalError = peopleFailureMessage(
                                     error,
@@ -1009,7 +1031,7 @@ internal fun PeopleScreen(
                         busy = true
                         scope.launch {
                             try {
-                                repository.leaveCircleGroup(uid, groupId)
+                                repository.leaveCircleGroup(uid, groupId, circleCohort)
                                 circleGroups = circleGroups.filterNot { it.id == groupId }
                             } catch (error: Exception) {
                                 fatalError = peopleFailureMessage(
@@ -1026,7 +1048,7 @@ internal fun PeopleScreen(
                         busy = true
                         scope.launch {
                             try {
-                                repository.removeCircleGroupMember(uid, groupId, memberUid)
+                                repository.removeCircleGroupMember(uid, groupId, memberUid, circleCohort)
                             } catch (error: Exception) {
                                 fatalError = peopleFailureMessage(
                                     error,
@@ -1042,7 +1064,7 @@ internal fun PeopleScreen(
                         busy = true
                         scope.launch {
                             try {
-                                repository.promoteCircleGroupAdmin(uid, groupId, memberUid)
+                                repository.promoteCircleGroupAdmin(uid, groupId, memberUid, circleCohort)
                             } catch (error: Exception) {
                                 fatalError = peopleFailureMessage(
                                     error,
@@ -1536,9 +1558,9 @@ private fun PeopleProfileEditor(
             Text(
                 socialLabel(
                     language,
-                    "This is a real-person profile, not an AI character. Your public profile shows your display name, age band, gender, country, bio, interests, and contact preference. Email, exact age, precise location, and Firebase UID are not displayed. Details are self-reported; the age band is based on signup age and is not independently verified.",
-                    "এটি একজন মানুষের প্রোফাইল, AI চরিত্র নয়। প্রকাশিত প্রোফাইলে দেখানোর নাম, বয়সের পরিসর, লিঙ্গ, দেশ, পরিচিতি, আগ্রহ ও যোগাযোগের পছন্দ থাকবে। ইমেইল, সঠিক বয়স, সুনির্দিষ্ট অবস্থান ও Firebase UID দেখানো হয় না। তথ্য আপনার দেওয়া; বয়সের পরিসর সাইন-আপের বয়সের ভিত্তিতে, আলাদাভাবে যাচাই করা হয় না।",
-                    "यह किसी व्यक्ति की प्रोफ़ाइल है, AI पात्र नहीं। सार्वजनिक प्रोफ़ाइल में दिखाने का नाम, आयु-वर्ग, लिंग, देश, परिचय, रुचियाँ और संपर्क प्राथमिकता शामिल हैं। ईमेल, सही उम्र, सटीक स्थान और Firebase UID नहीं दिखते। जानकारी स्वयं दी गई है; आयु-वर्ग साइन-अप की उम्र पर आधारित है और स्वतंत्र रूप से सत्यापित नहीं है।"
+                    "This is a real-person profile, not an AI character. Your public profile shows your display name, age band, gender, country, bio, interests, and contact preference. Email, exact age, precise location, and Firebase UID are not displayed. Age is requested and checked only when you publish your profile.",
+                    "এটি একজন মানুষের প্রোফাইল, AI চরিত্র নয়। প্রকাশিত প্রোফাইলে দেখানোর নাম, বয়সের পরিসর, লিঙ্গ, দেশ, পরিচিতি, আগ্রহ ও যোগাযোগের পছন্দ থাকবে। ইমেইল, সঠিক বয়স, সুনির্দিষ্ট অবস্থান ও Firebase UID দেখানো হয় না। প্রোফাইল প্রকাশের সময়ই শুধু বয়স চাওয়া ও যাচাই করা হয়।",
+                    "यह किसी व्यक्ति की प्रोफ़ाइल है, AI पात्र नहीं। सार्वजनिक प्रोफ़ाइल में दिखाने का नाम, आयु-वर्ग, लिंग, देश, परिचय, रुचियाँ और संपर्क प्राथमिकता शामिल हैं। ईमेल, सही उम्र, सटीक स्थान और Firebase UID नहीं दिखते। उम्र केवल प्रोफ़ाइल प्रकाशित करते समय पूछी और जाँची जाती है।"
                 ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -2251,17 +2273,18 @@ internal fun CircleGroupChatScreen(
     store: DostStore,
     onBack: () -> Unit
 ) {
+    val messageTheme = messagingThemeTokens(LocalDostThemePreset.current)
     val context = LocalContext.current
     val repository = remember(context) { PeopleRepository(context) }
     val scope = rememberCoroutineScope()
-    var messages by remember(group.id) { mutableStateOf(emptyList<SocialChatMessage>()) }
-    var draft by rememberSaveable(group.id) { mutableStateOf("") }
+    var messages by remember(group.ageCohort, group.id) { mutableStateOf(emptyList<SocialChatMessage>()) }
+    var draft by rememberSaveable(group.ageCohort, group.id) { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var safetyAction by remember { mutableStateOf("") }
     var safetyTargetUid by remember { mutableStateOf("") }
-    var reportReason by rememberSaveable(group.id) { mutableStateOf("") }
-    var muted by remember(group.id) {
+    var reportReason by rememberSaveable(group.ageCohort, group.id) { mutableStateOf("") }
+    var muted by remember(group.ageCohort, group.id) {
         mutableStateOf(store.isConversationMuted("circle:${group.id}"))
     }
     var readReceiptsEnabled by remember(uid) {
@@ -2271,13 +2294,14 @@ internal fun CircleGroupChatScreen(
         mutableStateOf(store.circleTypingIndicatorsEnabled())
     }
     var showChatSettings by remember { mutableStateOf(false) }
-    var typingMembers by remember(group.id) { mutableStateOf(emptyList<Pair<String, Long>>()) }
+    var typingMembers by remember(group.ageCohort, group.id) { mutableStateOf(emptyList<Pair<String, Long>>()) }
 
-    DisposableEffect(uid, group.id) {
+    DisposableEffect(uid, group.ageCohort, group.id) {
         val registration = try {
             repository.listenCircleGroupMessages(
                 uid,
                 group.id,
+                group.ageCohort,
                 onChange = { messages = it },
                 onError = {
                     error = peopleFailureMessage(
@@ -2298,10 +2322,11 @@ internal fun CircleGroupChatScreen(
         onDispose { registration?.remove() }
     }
 
-    DisposableEffect(uid, group.id) {
+    DisposableEffect(uid, group.ageCohort, group.id) {
         val registration = repository.listenCircleGroupTyping(
             uid,
             group.id,
+            group.ageCohort,
             onChange = { typingMembers = it },
             onError = { typingMembers = emptyList() }
         )
@@ -2316,10 +2341,10 @@ internal fun CircleGroupChatScreen(
         }
     }
 
-    LaunchedEffect(uid, group.id, messages, readReceiptsEnabled) {
+    LaunchedEffect(uid, group.ageCohort, group.id, messages, readReceiptsEnabled) {
         if (readReceiptsEnabled) {
             try {
-                repository.markCircleGroupMessagesRead(uid, group.id, messages)
+                repository.markCircleGroupMessagesRead(uid, group.id, group.ageCohort, messages)
             } catch (exception: Exception) {
                 error = peopleFailureMessage(
                     exception,
@@ -2330,17 +2355,17 @@ internal fun CircleGroupChatScreen(
         }
     }
 
-    LaunchedEffect(uid, group.id, draft, typingIndicatorsEnabled) {
+    LaunchedEffect(uid, group.ageCohort, group.id, draft, typingIndicatorsEnabled) {
         if (!typingIndicatorsEnabled || draft.isBlank()) {
             try {
-                repository.setCircleGroupTyping(uid, group.id, false)
+                repository.setCircleGroupTyping(uid, group.id, group.ageCohort, false)
             } catch (exception: Exception) {
                 if (exception is kotlinx.coroutines.CancellationException) throw exception
             }
         } else {
             delay(700)
             try {
-                repository.setCircleGroupTyping(uid, group.id, true)
+                repository.setCircleGroupTyping(uid, group.id, group.ageCohort, true)
             } catch (exception: Exception) {
                 if (exception is kotlinx.coroutines.CancellationException) throw exception
             }
@@ -2457,41 +2482,42 @@ internal fun CircleGroupChatScreen(
                 )
             }
             LazyColumn(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
+                modifier = Modifier.weight(1f).fillMaxWidth().background(messageTheme.conversationBackground),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp)
             ) {
                 items(messages, key = { it.id }) { message ->
-                    Surface(
-                        color = if (message.senderUid == uid) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant
-                        },
-                        shape = RoundedCornerShape(14.dp)
+                    val mine = message.senderUid == uid
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start
                     ) {
-                        Column(Modifier.fillMaxWidth().padding(10.dp)) {
-                            Text(
-                                if (message.senderUid == uid) {
-                                    socialLabel(language, "You", "আপনি", "आप")
-                                } else {
-                                    message.senderUid.take(12)
-                                },
-                                style = MaterialTheme.typography.labelSmall
-                            )
-                            Text(message.text)
-                            val seenCount = message.readBy.count { it != uid }
-                            if (message.senderUid == uid && readReceiptsEnabled && seenCount > 0) {
+                        Surface(
+                            modifier = Modifier.widthIn(max = 320.dp),
+                            color = if (mine) messageTheme.outgoingBubble else messageTheme.incomingBubble,
+                            contentColor = if (mine) messageTheme.outgoingContent else messageTheme.incomingContent,
+                            shape = messageBubbleShape(LocalDostThemePreset.current, mine)
+                        ) {
+                            Column(Modifier.padding(10.dp)) {
                                 Text(
-                                    socialLabel(
-                                        language,
-                                        if (seenCount == 1) "Seen" else "Seen by $seenCount",
-                                        if (seenCount == 1) "দেখা হয়েছে" else "$seenCount জন দেখেছেন",
-                                        if (seenCount == 1) "देखा गया" else "$seenCount ने देखा"
-                                    ),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.72f)
+                                    if (mine) socialLabel(language, "You", "আপনি", "आप")
+                                    else message.senderUid.take(12),
+                                    style = MaterialTheme.typography.labelSmall
                                 )
+                                Text(message.text)
+                                val seenCount = message.readBy.count { it != uid }
+                                if (mine && readReceiptsEnabled && seenCount > 0) {
+                                    Text(
+                                        socialLabel(
+                                            language,
+                                            if (seenCount == 1) "Seen" else "Seen by $seenCount",
+                                            if (seenCount == 1) "দেখা হয়েছে" else "$seenCount জন দেখেছেন",
+                                            if (seenCount == 1) "देखा गया" else "$seenCount ने देखा"
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = messageTheme.outgoingContent.copy(alpha = 0.72f)
+                                    )
+                                }
                             }
                         }
                     }
@@ -2556,7 +2582,13 @@ internal fun CircleGroupChatScreen(
                                     busy = true
                                     scope.launch {
                                         try {
-                                            repository.reportCircleGroupMember(uid, group.id, safetyTargetUid, reportReason)
+                                            repository.reportCircleGroupMember(
+                                                uid,
+                                                group.id,
+                                                safetyTargetUid,
+                                                reportReason,
+                                                group.ageCohort
+                                            )
                                             reportReason = ""
                                             safetyAction = ""
                                             error = socialLabel(language, "Report submitted for priority review.", "রিপোর্টটি অগ্রাধিকার পর্যালোচনার জন্য পাঠানো হয়েছে।", "रिपोर्ट प्राथमिकता समीक्षा के लिए भेजी गई।")
@@ -2591,7 +2623,7 @@ internal fun CircleGroupChatScreen(
                                     busy = true
                                     scope.launch {
                                         try {
-                                            repository.blockCircleGroupMember(uid, group.id, safetyTargetUid)
+                                            repository.blockCircleGroupMember(uid, group.id, safetyTargetUid, group.ageCohort)
                                             safetyAction = ""
                                             error = socialLabel(language, "Member blocked in this group.", "এই গ্রুপে সদস্যকে ব্লক করা হয়েছে।", "इस समूह में सदस्य ब्लॉक है।")
                                         } catch (exception: Exception) {
@@ -2631,7 +2663,7 @@ internal fun CircleGroupChatScreen(
                         val messageId = UUID.randomUUID().toString()
                         scope.launch {
                             try {
-                                repository.sendCircleGroupMessage(uid, group.id, text, messageId)
+                                repository.sendCircleGroupMessage(uid, group.id, group.ageCohort, text, messageId)
                                 draft = ""
                             } catch (exception: Exception) {
                                 error = peopleFailureMessage(
@@ -2665,6 +2697,7 @@ internal fun PeopleChatScreen(
     onOpenCipher: () -> Unit
 ) {
     val context = LocalContext.current
+    val messageTheme = messagingThemeTokens(LocalDostThemePreset.current)
     val repository = remember(context) { PeopleRepository(context) }
     val store = remember(context, uid) { DostStore(context) }
     val scope = rememberCoroutineScope()
@@ -3150,8 +3183,8 @@ internal fun PeopleChatScreen(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.22f)),
+                    .clip(RoundedCornerShape((LocalDostThemePreset.current.cornerRadiusDp + 4).dp))
+                    .background(messageTheme.conversationBackground),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 14.dp)
             ) {
@@ -3255,8 +3288,9 @@ internal fun PeopleChatScreen(
                     ) {
                         Surface(
                             modifier = Modifier.widthIn(max = 320.dp),
-                            shape = if (mine) RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp) else RoundedCornerShape(20.dp, 20.dp, 20.dp, 6.dp),
-                            color = if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
+                            shape = messageBubbleShape(LocalDostThemePreset.current, mine),
+                            color = if (mine) messageTheme.outgoingBubble else messageTheme.incomingBubble,
+                            contentColor = if (mine) messageTheme.outgoingContent else messageTheme.incomingContent
                         ) {
                             Column(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
@@ -3272,7 +3306,7 @@ internal fun PeopleChatScreen(
                                     Text(
                                         formatPeopleMessageTime(message.createdAtMillis, language),
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = if (mine) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.72f)
+                                        color = if (mine) messageTheme.outgoingContent.copy(alpha = 0.72f)
                                         else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
@@ -3318,7 +3352,7 @@ internal fun PeopleChatScreen(
                     }
                 }
             }
-            Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 4.dp) {
+            Surface(color = messageTheme.composerBackground, shadowElevation = 4.dp) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,

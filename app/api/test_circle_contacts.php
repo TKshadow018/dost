@@ -47,6 +47,28 @@ dost_circle_assert(
     'teen can opt in'
 );
 dost_circle_assert(
+    dost_circle_profile_allows_lookup(array(
+        'uid' => 'unverified',
+        'ageCohort' => 'unverified',
+        'handleLookupEnabled' => true,
+    )),
+    'unverified users can opt in'
+);
+dost_circle_assert(
+    dost_circle_profile_cohort(array(
+        'uid' => 'unverified',
+        'ageCohort' => 'unverified',
+    )) === 'unverified',
+    'unverified Circle cohort'
+);
+dost_circle_assert(
+    dost_circle_profile_cohort(array(
+        'uid' => 'minor',
+        'ageCohort' => 'under13',
+    )) === '',
+    'reject invalid Circle cohort'
+);
+dost_circle_assert(
     !dost_circle_profile_allows_lookup(array(
         'uid' => 'teen',
         'ageCohort' => 'teen',

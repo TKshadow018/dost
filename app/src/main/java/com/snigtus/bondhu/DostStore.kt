@@ -7,6 +7,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import android.util.Base64
+import com.snigtus.dost.ui.theme.DostThemePreset
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -188,13 +189,18 @@ class DostStore(context: Context, requestedProfileNamespace: String? = null) {
         preferences.edit().putBoolean("language_setup_complete", true).apply()
     }
 
-    /** Saved profile whose age meets the 13+ account minimum. Friends alone do not count. */
-    fun hasEligibleAccount(): Boolean =
-        preferences.getBoolean("user_profile_saved", false) && accountAgeResult(userAge()) == AccountAgeResult.VALID
+    fun hasLocalProfile(): Boolean = preferences.getBoolean("user_profile_saved", false)
 
     fun birthMonth(): String = preferences.getString(BIRTH_MONTH_KEY, "") ?: ""
 
     fun birthYear(): String = preferences.getString(BIRTH_YEAR_KEY, "") ?: ""
+
+    fun saveBirthMonthYear(month: String, year: String) {
+        preferences.edit()
+            .putString(BIRTH_MONTH_KEY, month.trim())
+            .putString(BIRTH_YEAR_KEY, year.trim())
+            .apply()
+    }
 
     fun ageCohort(): String = ageCohortForAge(userAge().toIntOrNull() ?: 0)
         ?.name?.lowercase()
@@ -1797,6 +1803,13 @@ class DostStore(context: Context, requestedProfileNamespace: String? = null) {
         "en" -> AppLanguage.ENGLISH
         else -> AppLanguage.BANGLA
     }
+    fun themePreset(): DostThemePreset =
+        DostThemePreset.fromStorage(preferences.getString("app_theme_preset", null))
+
+    fun saveThemePreset(preset: DostThemePreset) {
+        preferences.edit().putString("app_theme_preset", preset.storageKey).apply()
+    }
+
     fun saveLanguage(language: AppLanguage) {
         preferences.edit().putString("language", when (language) {
             AppLanguage.BANGLA -> "bn"

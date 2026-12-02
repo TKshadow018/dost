@@ -5,11 +5,13 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.AndroidViewModel
+import com.snigtus.dost.ui.theme.DostThemePreset
 
 class DostAppViewModel(application: Application) : AndroidViewModel(application) {
     val store = DostStore(application)
     val language = mutableStateOf(store.language())
     val chatLanguage = mutableStateOf(store.chatLanguage())
+    val themePreset = mutableStateOf(store.themePreset())
     private val initialScreen = if (store.needsLanguageSetup()) AppScreen.LANGUAGE_SETUP else AppScreen.SPLASH
     val screen = mutableStateOf(initialScreen)
     val name = mutableStateOf(store.userName())
@@ -27,6 +29,11 @@ class DostAppViewModel(application: Application) : AndroidViewModel(application)
     val bubbleFriendId = mutableStateOf<String?>(null)
     val generatingProfileIds = mutableStateOf(setOf<String>())
     val profileErrors = mutableStateOf(mapOf<String, ProfileFailure>())
+
+    fun setThemePreset(preset: DostThemePreset) {
+        store.saveThemePreset(preset)
+        themePreset.value = preset
+    }
 
     init {
         store.clearLockedLoveScores()

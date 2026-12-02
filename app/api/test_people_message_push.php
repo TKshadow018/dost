@@ -45,6 +45,24 @@ dost_message_push_test_assert(
     !dost_message_push_request_is_valid($request + array('circle_group' => false)),
     'Circle group notification mode must not be selectable with a false or ambiguous flag.'
 );
+dost_message_push_test_assert(
+    dost_message_push_request_is_valid($request + array(
+        'circle_group' => true,
+        'circle_group_unverified' => true,
+    )),
+    'Unverified Circle group notifications should accept the paired metadata-only flags.'
+);
+dost_message_push_test_assert(
+    !dost_message_push_request_is_valid($request + array('circle_group_unverified' => true)),
+    'Unverified Circle group mode must require the group flag.'
+);
+dost_message_push_test_assert(
+    !dost_message_push_request_is_valid($request + array(
+        'circle_group' => true,
+        'circle_group_unverified' => false,
+    )),
+    'Unverified Circle group mode must not accept a false cohort flag.'
+);
 
 $chat = array('members' => array('alice', 'bob'), 'ageCohort' => 'adult');
 $message = array(
@@ -148,6 +166,13 @@ dost_message_push_test_assert(
         && !dost_call_cipher_cohort_is_eligible(array('dostAgeCohort' => 'under13'))
         && !dost_call_cipher_cohort_is_eligible(array()),
     'Cipher notifications require a server-assigned 13+ age cohort, not adult eligibility.'
+);
+dost_message_push_test_assert(
+    dost_call_circle_cohort(array()) === 'unverified'
+        && dost_call_circle_cohort(array('dostAgeCohort' => 'unverified')) === 'unverified'
+        && dost_call_circle_cohort(array('dostAgeCohort' => 'teen')) === 'teen'
+        && dost_call_circle_cohort(array('dostAgeCohort' => 'under13')) === '',
+    'Circle notifications must default missing age claims to the isolated unverified cohort.'
 );
 
 fwrite(STDOUT, "PASS: People message push authorization checks passed.\n");

@@ -1,5 +1,6 @@
 package com.snigtus.dost
 
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
@@ -25,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -34,9 +36,11 @@ import kotlinx.coroutines.delay
 
 @Composable
 fun DostSplashScreen(language: AppLanguage, chatLanguage: AppLanguage, onFinished: () -> Unit) {
+    val context = LocalContext.current
     var showLetters by remember { mutableStateOf(false) }
     var fadeToBlack by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
+        Toast.makeText(context, accountAgeHint(language), Toast.LENGTH_LONG).show()
         delay(120)
         showLetters = true
         delay(2200)
@@ -45,7 +49,7 @@ fun DostSplashScreen(language: AppLanguage, chatLanguage: AppLanguage, onFinishe
         onFinished()
     }
     val backgroundColor by animateColorAsState(
-        targetValue = if (fadeToBlack) Color.Black else Color.White,
+        targetValue = if (fadeToBlack) MaterialTheme.colorScheme.background else Color.White,
         animationSpec = tween(900),
         label = "splashBackground"
     )

@@ -29,6 +29,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -68,27 +69,19 @@ class MainActivity : ComponentActivity() {
         }
         enableEdgeToEdge()
         setContent {
-            DostTheme {
-                val ageGateLanguage = remember(this@MainActivity) {
-                    languageForActiveProfile(this@MainActivity)
-                }
-                PlayAgeSignalsGate(
-                    activity = this@MainActivity,
-                    language = ageGateLanguage
-                ) {
-                    val viewModel = remember(this@MainActivity) {
-                        ViewModelProvider(this@MainActivity)[DostAppViewModel::class.java].also {
-                            savedInstanceState?.takeUnless { reloadProfile }?.let { state ->
-                                it.restoreNavigationState(
-                                    state.getString(KEY_SCREEN),
-                                    state.getString(KEY_SELECTED_FRIEND_ID)
-                                )
-                            }
-                            appViewModel = it
-                        }
+            val viewModel = remember(this@MainActivity) {
+                ViewModelProvider(this@MainActivity)[DostAppViewModel::class.java].also {
+                    savedInstanceState?.takeUnless { reloadProfile }?.let { state ->
+                        it.restoreNavigationState(
+                            state.getString(KEY_SCREEN),
+                            state.getString(KEY_SELECTED_FRIEND_ID)
+                        )
                     }
-                    DostApp(openFriendRequests, openCircleInvites, viewModel)
+                    appViewModel = it
                 }
+            }
+            DostTheme(preset = viewModel.themePreset.value) {
+                DostApp(openFriendRequests, openCircleInvites, viewModel)
             }
         }
     }
@@ -169,6 +162,7 @@ fun DostApp(
     val store = appViewModel.store
     var language by appViewModel.language
     var chatLanguage by appViewModel.chatLanguage
+    val selectedTheme by appViewModel.themePreset
     var screen by appViewModel.screen
     var showFriendCount by remember { mutableStateOf(store.showFriendCount()) }
     var name by appViewModel.name
@@ -211,11 +205,8 @@ fun DostApp(
         today.monthValue,
         today.year
     ) ?: store.userAge().toIntOrNull() ?: age.toIntOrNull() ?: 0
-    val currentAgeCohort = ageCohortForAge(currentAccountAge)
-    val canUseExplorePlus = exploreEnabled && currentAgeCohort == DostAgeCohort.ADULT
-        && BuildConfig.DOST_PREMIUM_ENABLED
-    val canUsePeopleDiscovery = exploreEnabled && currentAgeCohort == DostAgeCohort.ADULT
-        && BuildConfig.DOST_PEOPLE_ENABLED
+    val canUseExplorePlus = exploreEnabled && BuildConfig.DOST_PREMIUM_ENABLED
+    val canUsePeopleDiscovery = exploreEnabled && BuildConfig.DOST_PEOPLE_ENABLED
     var homeInboxFilter by remember { mutableStateOf(HomeInboxFilter.PEOPLE) }
     var homeInboxSearchQuery by remember { mutableStateOf("") }
     var pinnedConversationIds by remember { mutableStateOf(store.pinnedConversationIds()) }
@@ -229,6 +220,12 @@ fun DostApp(
     var settingsNotice by remember { mutableStateOf("") }
     var checkingPeopleEligibility by remember { mutableStateOf(false) }
     var peopleEligibilityError by remember { mutableStateOf<String?>(null) }
+    var showAdultAgePrompt by rememberSaveable { mutableStateOf(false) }
+    var adultAgeMonth by rememberSaveable { mutableStateOf("") }
+    var adultAgeYear by rememberSaveable { mutableStateOf("") }
+    var adultAgeError by remember { mutableStateOf<String?>(null) }
+    var checkingAdultAge by remember { mutableStateOf(false) }
+    var pendingAdultAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     var backupPasswordMode by rememberSaveable { mutableStateOf<String?>(null) }
     var backupPassword by rememberSaveable { mutableStateOf("") }
     var backupPasswordConfirmation by rememberSaveable { mutableStateOf("") }
@@ -255,13 +252,36 @@ fun DostApp(
     var selectedPeopleConversation by remember { mutableStateOf<SocialConversation?>(null) }
     var selectedCircleGroup by remember { mutableStateOf<CircleGroup?>(null) }
     var peopleInboxGroups by remember { mutableStateOf(emptyList<CircleGroup>()) }
-    var peopleInboxConversations by remember { mutableStateOf(emptyList<SocialConversation>()) }
     var peopleInboxLoading by remember { mutableStateOf(false) }
     var peopleInboxError by remember { mutableStateOf<String?>(null) }
-    var peopleInboxEligibleUid by remember { mutableStateOf("") }
-    var peopleInboxTeen by remember { mutableStateOf(false) }
     var peopleInboxRefreshKey by remember { mutableIntStateOf(0) }
     val activeFirebaseUid = authRepository.currentAccount?.uid.orEmpty()
+    var circleCohortRefreshKey by remember { mutableIntStateOf(0) }
+    var circleCohort by remember(activeFirebaseUid) {
+        mutableStateOf(CIRCLE_COHORT_UNVERIFIED)
+    }
+    var circleCohortReady by remember(activeFirebaseUid) {
+        mutableStateOf(activeFirebaseUid.isBlank())
+    }
+    LaunchedEffect(activeFirebaseUid, circleCohortRefreshKey) {
+        if (activeFirebaseUid.isBlank()) {
+            circleCohort = CIRCLE_COHORT_UNVERIFIED
+            circleCohortReady = true
+            return@LaunchedEffect
+        }
+        circleCohortReady = false
+        try {
+            circleCohort = authRepository.currentCircleAgeCohort()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            circleCohort = CIRCLE_COHORT_UNVERIFIED
+            settingsNotice = error.message?.take(160)
+                ?: "Circle account access could not be prepared."
+        } finally {
+            circleCohortReady = true
+        }
+    }
     var isPremium by remember(activeFirebaseUid) { mutableStateOf(false) }
     var shieldEnabled by remember(activeFirebaseUid) { mutableStateOf(false) }
     var pendingModeDisclosure by remember { mutableStateOf<ModePrivacyDisclosure?>(null) }
@@ -281,17 +301,6 @@ fun DostApp(
             }
         } else {
             false
-        }
-    }
-
-    LaunchedEffect(activeFirebaseUid, store.birthMonth(), store.birthYear()) {
-        if (activeFirebaseUid.isBlank()) return@LaunchedEffect
-        try {
-            authRepository.ensureAgeCohort(store.birthMonth(), store.birthYear())
-        } catch (error: CancellationException) {
-            throw error
-        } catch (_: Exception) {
-            Log.w("DostApp", "Could not refresh the age cohort.")
         }
     }
 
@@ -343,14 +352,30 @@ fun DostApp(
     }
 
     fun withAdultEligibility(action: () -> Unit) {
-        if (checkingPeopleEligibility) return
+        if (checkingPeopleEligibility || checkingAdultAge || showAdultAgePrompt) return
+        if (activeFirebaseUid.isBlank()) {
+            peopleEligibilityError = when (language) {
+                AppLanguage.BANGLA -> "১৮+ সুবিধা ব্যবহার করতে Firebase-এ সাইন ইন করুন।"
+                AppLanguage.HINDI -> "18+ सुविधा के लिए Firebase में साइन इन करें।"
+                AppLanguage.ENGLISH -> "Sign in to Firebase to use this 18+ feature."
+            }
+            return
+        }
+        if (store.birthMonth().isBlank() || store.birthYear().isBlank()) {
+            pendingAdultAction = action
+            adultAgeMonth = ""
+            adultAgeYear = ""
+            adultAgeError = null
+            showAdultAgePrompt = true
+            return
+        }
         scope.launch {
             checkingPeopleEligibility = true
             peopleEligibilityError = null
             try {
                 authRepository.ensureAgeCohort(store.birthMonth(), store.birthYear())
                 authRepository.ensureAdultEligibility()
-                peopleInboxEligibleUid = authRepository.currentAccount?.uid.orEmpty()
+                circleCohortRefreshKey++
                 action()
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
@@ -359,6 +384,73 @@ fun DostApp(
                 settingsNotice = message
             } finally {
                 checkingPeopleEligibility = false
+            }
+        }
+    }
+
+    fun confirmAdultAge() {
+        if (checkingAdultAge || checkingPeopleEligibility) return
+        val today = java.time.LocalDate.now()
+        val enteredAge = birthMonthYearAge(
+            adultAgeMonth,
+            adultAgeYear,
+            today.monthValue,
+            today.year
+        )
+        if (enteredAge == null) {
+            adultAgeError = when (language) {
+                AppLanguage.BANGLA -> "জন্মের সঠিক মাস ও বছর লিখুন।"
+                AppLanguage.HINDI -> "जन्म का सही महीना और वर्ष दर्ज करें।"
+                AppLanguage.ENGLISH -> "Enter a valid birth month and year."
+            }
+            return
+        }
+        if (enteredAge < ROMANCE_MINIMUM_AGE) {
+            adultAgeError = when (language) {
+                AppLanguage.BANGLA -> "এই সুবিধার জন্য আপনার বয়স ১৮ বছর বা তার বেশি হতে হবে।"
+                AppLanguage.HINDI -> "इस सुविधा के लिए आपकी उम्र 18 वर्ष या उससे अधिक होनी चाहिए।"
+                AppLanguage.ENGLISH -> "This feature requires you to be 18 or older."
+            }
+            return
+        }
+        val activity = context.activityOrNull()
+        if (activity == null) {
+            adultAgeError = "Age verification isn't available from this screen."
+            return
+        }
+        scope.launch {
+            checkingAdultAge = true
+            try {
+                when (val ageAccess = PlayAgeSignalsEligibility().check(activity)) {
+                    PlayAgeAccess.Underage -> throw IllegalStateException(
+                        "Age signals do not confirm eligibility for this 18+ feature."
+                    )
+                    PlayAgeAccess.Unknown -> Unit
+                    is PlayAgeAccess.SharedAgeRange -> {
+                        if (ageSignalCohort(ageAccess.lower, ageAccess.upper) != DostAgeCohort.ADULT) {
+                            throw IllegalStateException(
+                                "Age signals do not confirm eligibility for this 18+ feature."
+                            )
+                        }
+                    }
+                }
+                authRepository.ensureAgeCohort(adultAgeMonth, adultAgeYear)
+                authRepository.ensureAdultEligibility()
+                store.saveBirthMonthYear(adultAgeMonth, adultAgeYear)
+                age = enteredAge.toString()
+                circleCohortRefreshKey++
+                val action = pendingAdultAction
+                pendingAdultAction = null
+                showAdultAgePrompt = false
+                action?.invoke()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                adultAgeError = error.message?.take(160)
+                    ?: "The age-eligibility check failed."
+                settingsNotice = adultAgeError.orEmpty()
+            } finally {
+                checkingAdultAge = false
             }
         }
     }
@@ -380,6 +472,7 @@ fun DostApp(
             scope.launch {
                 try {
                     authRepository.ensureAgeCohort(store.birthMonth(), store.birthYear())
+                    circleCohortRefreshKey++
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
@@ -417,13 +510,8 @@ fun DostApp(
         pinnedConversationIds = store.pinnedConversationIds()
         mutedConversationIds = store.mutedConversationIds()
         archivedConversationIds = store.archivedConversationIds()
-        peopleInboxConversations = emptyList()
         peopleInboxGroups = emptyList()
         selectedCircleGroup = null
-        peopleInboxEligibleUid = ""
-        peopleInboxTeen = false
-        peopleInboxError = null
-        peopleInboxLoading = false
     }
 
     LaunchedEffect(recentlyAddedSystemFriend?.id) {
@@ -432,97 +520,46 @@ fun DostApp(
         if (recentlyAddedSystemFriend?.id == friendId) recentlyAddedSystemFriend = null
     }
 
-    LaunchedEffect(screen, selectedMainTab, activeFirebaseUid, peopleInboxRefreshKey, exploreEnabled) {
-        if (screen != AppScreen.HOME || selectedMainTab != MainTab.CHATS
-            || !BuildConfig.DOST_PEOPLE_ENABLED
-        ) {
-            return@LaunchedEffect
-        }
-        if (activeFirebaseUid.isBlank()) {
-            peopleInboxConversations = emptyList()
-            peopleInboxError = when (language) {
-                AppLanguage.BANGLA -> "মানুষের চ্যাট দেখতে Firebase-এ সাইন ইন করুন।"
-                AppLanguage.HINDI -> "लोगों की चैट देखने के लिए Firebase में साइन इन करें।"
-                AppLanguage.ENGLISH -> "Sign in to Firebase to show People chats."
-            }
-            return@LaunchedEffect
-        }
-        if (peopleInboxEligibleUid == activeFirebaseUid) return@LaunchedEffect
-
-        peopleInboxLoading = true
-        peopleInboxError = null
-        try {
-            val ageCohort = authRepository.ensureAgeCohort(store.birthMonth(), store.birthYear())
-            peopleInboxTeen = shouldShowCircleContactsComingSoon(ageCohort)
-            if (!peopleInboxTeen) authRepository.ensureAdultEligibility()
-            peopleInboxEligibleUid = activeFirebaseUid
-        } catch (error: Exception) {
-            if (error is CancellationException) throw error
-            peopleInboxError = error.message?.take(160)
-                ?: "The age-eligibility check failed."
-        } finally {
+    DisposableEffect(screen, selectedMainTab, activeFirebaseUid, circleCohort, circleCohortReady, peopleInboxRefreshKey) {
+        if (screen != AppScreen.HOME || selectedMainTab != MainTab.CHATS || !BuildConfig.DOST_PEOPLE_ENABLED) {
+            onDispose { }
+        } else if (activeFirebaseUid.isBlank()) {
+            peopleInboxGroups = emptyList()
             peopleInboxLoading = false
-        }
-    }
-
-    DisposableEffect(
-        screen,
-        selectedMainTab,
-        activeFirebaseUid,
-        peopleInboxTeen,
-        peopleInboxEligibleUid,
-        peopleInboxRefreshKey,
-        exploreEnabled
-    ) {
-        if (screen != AppScreen.HOME || selectedMainTab != MainTab.CHATS
-            || !BuildConfig.DOST_PEOPLE_ENABLED
-            || activeFirebaseUid.isBlank()
-            || peopleInboxTeen
-            || peopleInboxEligibleUid != activeFirebaseUid
-        ) {
+            peopleInboxError = when (language) {
+                AppLanguage.BANGLA -> "Circle গ্রুপ দেখতে Firebase-এ সাইন ইন করুন।"
+                AppLanguage.HINDI -> "Circle समूह देखने के लिए Firebase में साइन इन करें।"
+                AppLanguage.ENGLISH -> "Sign in to Firebase to show Circle groups."
+            }
+            onDispose { }
+        } else if (!circleCohortReady) {
+            peopleInboxLoading = true
+            peopleInboxError = null
             onDispose { }
         } else {
             peopleInboxLoading = true
+            peopleInboxError = null
             val registration = try {
-                PeopleRepository(context).listenConversations(
+                PeopleRepository(context).listenCircleGroups(
                     activeFirebaseUid,
+                    circleCohort,
                     onChange = {
-                        peopleInboxConversations = it
+                        peopleInboxGroups = it
                         peopleInboxError = null
                         peopleInboxLoading = false
                     },
                     onError = {
-                        peopleInboxError = it.message ?: "Could not load People chats."
+                        peopleInboxError = peopleFailureMessage(
+                            it, language, it.message ?: "Could not load Circle groups."
+                        )
                         peopleInboxLoading = false
                     }
                 )
             } catch (error: Exception) {
-                peopleInboxError = error.message ?: "Could not load People chats."
-                peopleInboxLoading = false
-                null
-            }
-            onDispose { registration?.remove() }
-        }
-    }
-
-    DisposableEffect(screen, selectedMainTab, activeFirebaseUid, peopleInboxEligibleUid, peopleInboxRefreshKey) {
-        if (screen != AppScreen.HOME || selectedMainTab != MainTab.CHATS
-            || !BuildConfig.DOST_PEOPLE_ENABLED
-            || activeFirebaseUid.isBlank()
-            || peopleInboxEligibleUid != activeFirebaseUid
-        ) {
-            onDispose { }
-        } else {
-            val registration = try {
-                PeopleRepository(context).listenCircleGroups(
-                    activeFirebaseUid,
-                    onChange = { peopleInboxGroups = it },
-                    onError = {
-                        peopleInboxError = it.message ?: "Could not load Circle groups."
-                    }
+                peopleInboxError = peopleFailureMessage(
+                    error, language, error.message ?: "Could not load Circle groups."
                 )
-            } catch (error: Exception) {
-                peopleInboxError = error.message ?: "Could not load Circle groups."
+                peopleInboxLoading = false
                 null
             }
             onDispose { registration?.remove() }
@@ -691,7 +728,7 @@ fun DostApp(
     }
 
     fun hasLocalAccountAccess(): Boolean {
-        if (!store.hasEligibleAccount()) return false
+        if (!store.hasLocalProfile()) return false
         val accountId = authRepository.currentAccount?.uid
         val storedIds = storedAccountIds()
         return if (accountId.isNullOrBlank()) {
@@ -728,12 +765,12 @@ fun DostApp(
         store.linkFirebaseAccount(account.uid)
         store.markAuthenticationRequired()
         email = account.email.ifBlank { email }
-        if (!store.hasEligibleAccount()) name = account.displayName.ifBlank { name }
+        if (!store.hasLocalProfile()) name = account.displayName.ifBlank { name }
         authMode = AuthMode.SIGN_IN
         authRequestState = AuthRequestState.Idle
         screen = authenticationStartScreen(
             hasSignedInUser = true,
-            hasEligibleLocalProfile = store.hasEligibleAccount(),
+            hasEligibleLocalProfile = store.hasLocalProfile(),
             authenticationRequired = true,
             signedInUserId = account.uid,
             localAccountId = store.authenticationAccountId().ifBlank { store.firebaseAccountId() }
@@ -1212,12 +1249,12 @@ fun DostApp(
                         store.linkFirebaseAccount(currentAccount.uid)
                         store.markAuthenticationRequired()
                         email = currentAccount.email.ifBlank { email }
-                        if (!store.hasEligibleAccount()) name = currentAccount.displayName.ifBlank { name }
+                        if (!store.hasLocalProfile()) name = currentAccount.displayName.ifBlank { name }
                     }
                 }
                 val destination = authenticationStartScreen(
                     hasSignedInUser = currentAccount != null,
-                    hasEligibleLocalProfile = store.hasEligibleAccount(),
+                    hasEligibleLocalProfile = store.hasLocalProfile(),
                     authenticationRequired = store.authenticationRequired(),
                     signedInUserId = currentAccount?.uid,
                     localAccountId = store.authenticationAccountId().ifBlank { store.firebaseAccountId() }
@@ -1277,18 +1314,13 @@ fun DostApp(
             onEmailChange = { email = it },
             onGenderChange = { gender = it },
             onFinish = finish@{
-                if (name.isBlank() || email.isBlank()
-                    || ageCohortForAge(age.toIntOrNull() ?: 0) == null
-                    || gender.isBlank()
-                    || authRequestState == AuthRequestState.Loading
-                ) return@finish
+                val registrationAge = store.userAge().ifBlank { age }.trim()
+                if (name.isBlank() || email.isBlank() || gender.isBlank()
+                    || authRequestState == AuthRequestState.Loading) return@finish
                 scope.launch {
                     authRequestState = AuthRequestState.Loading
                     try {
-                        authRepository.currentAccount?.let {
-                            authRepository.ensureAgeCohort(store.birthMonth(), store.birthYear())
-                        }
-                        store.saveUserProfile(name, email, age.trim(), gender, authRepository.currentAccount?.uid)
+                        store.saveUserProfile(name, email, registrationAge, gender, authRepository.currentAccount?.uid)
                         authRequestState = AuthRequestState.Idle
                         screen = AppScreen.HOME
                     } catch (error: CancellationException) {
@@ -1324,7 +1356,7 @@ fun DostApp(
                     isPremium = isPremium,
                     userName = name.ifBlank { store.userName().ifBlank { "Friend" } },
                     friends = if (exploreEnabled) friends else emptyList(),
-                    peopleConversations = peopleInboxConversations,
+                    peopleConversations = emptyList(),
                     circleGroups = peopleInboxGroups,
                     pinnedConversationIds = pinnedConversationIds,
                     mutedConversationIds = mutedConversationIds,
@@ -1344,25 +1376,10 @@ fun DostApp(
                         if (exploreEnabled) selectedMainTab = MainTab.DISCOVER
                     },
                     onOpenPeople = {
-                        if (BuildConfig.DOST_PEOPLE_ENABLED && currentAccountAge >= MINIMUM_ACCOUNT_AGE) {
+                        if (BuildConfig.DOST_PEOPLE_ENABLED) {
                             peopleReturnMainTab = MainTab.CHATS
                             peopleCircleMode = true
-                            scope.launch {
-                                checkingPeopleEligibility = true
-                                try {
-                                    authRepository.ensureAgeCohort(store.birthMonth(), store.birthYear())
-                                    if (currentAccountAge >= ROMANCE_MINIMUM_AGE) {
-                                        authRepository.ensureAdultEligibility()
-                                    }
-                                    screen = AppScreen.PEOPLE
-                                } catch (error: Exception) {
-                                    if (error is CancellationException) throw error
-                                    settingsNotice = error.message?.take(160)
-                                        ?: "Circle eligibility could not be checked."
-                                } finally {
-                                    checkingPeopleEligibility = false
-                                }
-                            }
+                            screen = AppScreen.PEOPLE
                         }
                     },
                     onRetryPeopleInbox = { peopleInboxRefreshKey++ },
@@ -1405,7 +1422,7 @@ fun DostApp(
                     },
                     generatingProfileIds = generatingProfileIds,
                     profileFailedIds = profileErrors.keys,
-                    peopleEnabled = BuildConfig.DOST_PEOPLE_ENABLED && currentAccountAge >= MINIMUM_ACCOUNT_AGE,
+                    peopleEnabled = BuildConfig.DOST_PEOPLE_ENABLED && circleCohortReady,
                     showExplorePlus = canUseExplorePlus,
                     onOpenPremium = ::openExplorePlus,
                     circleOnly = true
@@ -1424,7 +1441,7 @@ fun DostApp(
                             peopleReturnMainTab = MainTab.DISCOVER
                             peopleCircleMode = false
                             withModeDisclosure(PrivacyMode.EXPLORE) {
-                                withAdultEligibility { screen = AppScreen.PEOPLE }
+                                screen = AppScreen.PEOPLE
                             }
                         }
                     }
@@ -1445,6 +1462,7 @@ fun DostApp(
         AppScreen.SETTINGS -> if (hasLocalAccountAccess()) SettingsScreen(
             language = language,
             chatLanguage = chatLanguage,
+            selectedTheme = selectedTheme,
             exploreAvailable = BuildConfig.DOST_EXPLORE_ENABLED,
             exploreEnabled = exploreEnabled,
             exploreDisclosureAccepted = store.exploreDisclosureAccepted(),
@@ -1501,6 +1519,7 @@ fun DostApp(
                 chatLanguage = it
                 store.saveChatLanguage(it)
             },
+            onThemeChange = appViewModel::setThemePreset,
             onShowFriendCountChange = {
                 showFriendCount = it
                 store.setShowFriendCount(it)
@@ -1665,9 +1684,7 @@ fun DostApp(
             },
             onBack = { screen = AppScreen.HOME }
         )
-        AppScreen.PEOPLE -> if ((peopleCircleMode || exploreEnabled) && BuildConfig.DOST_PEOPLE_ENABLED && hasLocalAccountAccess()
-            && (store.userAge().toIntOrNull() ?: 0) >= MINIMUM_ACCOUNT_AGE
-        ) PeopleScreen(
+        AppScreen.PEOPLE -> if ((peopleCircleMode || exploreEnabled) && BuildConfig.DOST_PEOPLE_ENABLED && hasLocalAccountAccess()) PeopleScreen(
             language = language,
             uid = authRepository.currentAccount?.uid.orEmpty(),
             userName = name.ifBlank { store.userName().ifBlank { "Friend" } },
@@ -1675,6 +1692,7 @@ fun DostApp(
             userGender = gender.ifBlank { store.userGender() },
             store = store,
             circleMode = peopleCircleMode,
+            circleCohort = circleCohort,
             onBack = { screen = AppScreen.HOME; selectedMainTab = peopleReturnMainTab },
             onOpenConversation = { conversation ->
                 if (peopleCircleMode) {
@@ -1700,6 +1718,9 @@ fun DostApp(
                 selectedCircleDirectChat = chat
                 circleDirectReturnScreen = AppScreen.PEOPLE
                 screen = AppScreen.CIRCLE_DIRECT_CHAT
+            },
+            onRequestAdultEligibility = { onEligible ->
+                withAdultEligibility(onEligible)
             }
         ) else {
             selectedPeopleConversation = null
@@ -1723,7 +1744,6 @@ fun DostApp(
         }
         AppScreen.CIRCLE_GROUP_CHAT -> if (peopleCircleMode && BuildConfig.DOST_PEOPLE_ENABLED
             && hasLocalAccountAccess()
-            && (store.userAge().toIntOrNull() ?: 0) >= MINIMUM_ACCOUNT_AGE
         ) selectedCircleGroup?.let { group ->
             CircleGroupChatScreen(
                 language = language,
@@ -1738,7 +1758,6 @@ fun DostApp(
         }
         AppScreen.CIRCLE_DIRECT_CHAT -> if (peopleCircleMode && BuildConfig.DOST_PEOPLE_ENABLED
             && hasLocalAccountAccess()
-            && (store.userAge().toIntOrNull() ?: 0) >= MINIMUM_ACCOUNT_AGE
         ) selectedCircleDirectChat?.let { chat ->
             CircleDirectChatScreen(
                 language = language,
@@ -1997,6 +2016,103 @@ fun DostApp(
                                 AppLanguage.BANGLA -> "ঠিক আছে"
                                 AppLanguage.HINDI -> "ठीक है"
                                 AppLanguage.ENGLISH -> "OK"
+                            }
+                        )
+                    }
+                    if (showAdultAgePrompt) {
+                        AlertDialog(
+                            onDismissRequest = {
+                                if (!checkingAdultAge) {
+                                    showAdultAgePrompt = false
+                                    pendingAdultAction = null
+                                    adultAgeError = null
+                                }
+                            },
+                            title = {
+                                Text(when (language) {
+                                    AppLanguage.BANGLA -> "১৮+ সুবিধার জন্য বয়স যাচাই"
+                                    AppLanguage.HINDI -> "18+ सुविधा के लिए उम्र की जाँच"
+                                    AppLanguage.ENGLISH -> "Verify age for 18+ features"
+                                })
+                            },
+                            text = {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text(when (language) {
+                                        AppLanguage.BANGLA -> "শুধু প্রাপ্তবয়স্কদের জন্য নির্দিষ্ট সুবিধা ব্যবহার করতে জন্মের মাস ও বছর দিন। সাধারণ অ্যাপ ব্যবহারের জন্য বয়স চাওয়া হয় না।"
+                                        AppLanguage.HINDI -> "केवल वयस्कों के लिए उपलब्ध सुविधाओं हेतु जन्म का महीना और वर्ष दर्ज करें। सामान्य ऐप उपयोग के लिए उम्र नहीं पूछी जाती।"
+                                        AppLanguage.ENGLISH -> "Enter your birth month and year only for adult-only features. Age is not requested for general app access."
+                                    })
+                                    OutlinedTextField(
+                                        value = adultAgeMonth,
+                                        onValueChange = {
+                                            adultAgeMonth = it.filter(Char::isDigit).take(2)
+                                            adultAgeError = null
+                                        },
+                                        enabled = !checkingAdultAge,
+                                        label = {
+                                            Text(when (language) {
+                                                AppLanguage.BANGLA -> "জন্মের মাস (১–১২)"
+                                                AppLanguage.HINDI -> "जन्म का महीना (1–12)"
+                                                AppLanguage.ENGLISH -> "Birth month (1–12)"
+                                            })
+                                        },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    OutlinedTextField(
+                                        value = adultAgeYear,
+                                        onValueChange = {
+                                            adultAgeYear = it.filter(Char::isDigit).take(4)
+                                            adultAgeError = null
+                                        },
+                                        enabled = !checkingAdultAge,
+                                        label = {
+                                            Text(when (language) {
+                                                AppLanguage.BANGLA -> "জন্মের বছর"
+                                                AppLanguage.HINDI -> "जन्म का वर्ष"
+                                                AppLanguage.ENGLISH -> "Birth year"
+                                            })
+                                        },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    adultAgeError?.let {
+                                        Text(it, color = MaterialTheme.colorScheme.error)
+                                    }
+                                }
+                            },
+                            confirmButton = {
+                                TextButton(
+                                    onClick = ::confirmAdultAge,
+                                    enabled = !checkingAdultAge
+                                ) {
+                                    Text(when {
+                                        checkingAdultAge && language == AppLanguage.BANGLA -> "যাচাই হচ্ছে…"
+                                        checkingAdultAge && language == AppLanguage.HINDI -> "जाँच हो रही है…"
+                                        checkingAdultAge -> "Checking…"
+                                        language == AppLanguage.BANGLA -> "যাচাই করুন"
+                                        language == AppLanguage.HINDI -> "जाँचें"
+                                        else -> "Verify"
+                                    })
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(
+                                    onClick = {
+                                        showAdultAgePrompt = false
+                                        pendingAdultAction = null
+                                        adultAgeError = null
+                                    },
+                                    enabled = !checkingAdultAge
+                                ) {
+                                    Text(when (language) {
+                                        AppLanguage.BANGLA -> "এখন নয়"
+                                        AppLanguage.HINDI -> "अभी नहीं"
+                                        AppLanguage.ENGLISH -> "Not now"
+                                    })
+                                }
                             }
                         )
                     }

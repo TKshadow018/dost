@@ -49,7 +49,24 @@ if (!is_string($serviceToken)) {
     error_log('Dost Circle handle lookup service account token exchange failed.');
     dost_call_respond(503, array('error' => 'Handle lookup is unavailable'));
 }
-if (!dost_call_user_is_cipher_eligible($settings['project_id'], $serviceToken, $uid)) {
+$requesterProfileResponse = dost_call_firestore_get(
+    $settings['project_id'],
+    $serviceToken,
+    'circleProfiles/' . $uid
+);
+if ($requesterProfileResponse === false) {
+    error_log('Dost Circle handle lookup could not read the requester profile.');
+    dost_call_respond(503, array('error' => 'Handle lookup is unavailable'));
+}
+if ($requesterProfileResponse['status'] !== 200) {
+    dost_call_respond(403, array('error' => 'Handle lookup is not available for this account'));
+}
+$requesterProfile = dost_call_document_fields($requesterProfileResponse);
+$requesterCohort = dost_circle_profile_cohort($requesterProfile);
+if (($requesterProfile['uid'] ?? '') !== $uid
+    || $requesterCohort === ''
+    || dost_call_user_circle_cohort($settings['project_id'], $serviceToken, $uid) !== $requesterCohort
+) {
     dost_call_respond(403, array('error' => 'Handle lookup is not available for this account'));
 }
 $handleResponse = dost_call_firestore_get(
@@ -82,7 +99,11 @@ if ($profileResponse === false || $profileResponse['status'] !== 200) {
     dost_call_respond(404, array('error' => 'No one is using that handle'));
 }
 $profile = dost_call_document_fields($profileResponse);
-if (!dost_circle_profile_allows_lookup($profile) || ($profile['uid'] ?? '') !== $ownerUid) {
+$ownerCohort = dost_circle_profile_cohort($profile);
+if (!dost_circle_profile_allows_lookup($profile)
+    || ($profile['uid'] ?? '') !== $ownerUid
+    || $ownerCohort !== $requesterCohort
+) {
     dost_call_respond(404, array('error' => 'No one is using that handle'));
 }
 if ($ownerUid === $uid) {

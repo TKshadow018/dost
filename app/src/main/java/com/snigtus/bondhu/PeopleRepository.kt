@@ -5,6 +5,7 @@ import android.util.Log
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FieldValue
@@ -74,7 +75,8 @@ internal data class CircleGroup(
     val members: List<String>,
     val admins: List<String>,
     val lastMessage: String,
-    val lastMessageAtMillis: Long
+    val lastMessageAtMillis: Long,
+    val ageCohort: String
 )
 
 internal data class SocialContactRequest(
@@ -281,6 +283,17 @@ internal fun socialAgeCohort(age: String): String? {
     val years = age.toIntOrNull() ?: return null
     if (years !in ROMANCE_MINIMUM_AGE..MAX_PROFILE_AGE) return null
     return "adult"
+}
+
+internal const val CIRCLE_COHORT_UNVERIFIED = "unverified"
+
+internal fun circleAgeCohort(age: String): String {
+    val years = age.toIntOrNull() ?: return CIRCLE_COHORT_UNVERIFIED
+    return when {
+        years in MINIMUM_ACCOUNT_AGE until ROMANCE_MINIMUM_AGE -> "teen"
+        years in ROMANCE_MINIMUM_AGE..MAX_PROFILE_AGE -> "adult"
+        else -> CIRCLE_COHORT_UNVERIFIED
+    }
 }
 
 internal fun socialAgeBand(age: String): String? {
@@ -697,13 +710,31 @@ internal class PeopleRepository(context: Context) {
         return if (snapshot.exists()) snapshot.toSocialConversation(uid) else null
     }
 
+    private fun circleGroupsCollection(ageCohort: String) = database().collection(
+        when (ageCohort) {
+            UNVERIFIED_COHORT -> UNVERIFIED_CIRCLE_GROUPS
+            "teen", "adult" -> CIRCLE_GROUPS
+            else -> error("The Circle age cohort is invalid.")
+        }
+    )
+
+    private fun circleGroupDocument(groupId: String, ageCohort: String) =
+        circleGroupsCollection(ageCohort).document(groupId)
+
+    private fun circleGroupInvites(group: DocumentReference, ageCohort: String) =
+        group.collection(
+            if (ageCohort == UNVERIFIED_COHORT) UNVERIFIED_CIRCLE_GROUP_INVITES
+            else CIRCLE_GROUP_INVITES
+        )
+
     fun listenCircleGroups(
         uid: String,
+        ageCohort: String,
         onChange: (List<CircleGroup>) -> Unit,
         onError: (Exception) -> Unit
     ): ListenerRegistration {
         requireSignedIn(uid)
-        return database().collection(CIRCLE_GROUPS)
+        return circleGroupsCollection(ageCohort)
             .whereArrayContains("members", uid)
             .limit(MAX_CONVERSATIONS.toLong())
             .addSnapshotListener { snapshot, listenerError ->
@@ -713,7 +744,7 @@ internal class PeopleRepository(context: Context) {
                     onError(IllegalStateException("Could not load Circle groups."))
                 } else {
                     try {
-                        onChange(snapshot.documents.map { it.toCircleGroup() }
+                        onChange(snapshot.documents.map { it.toCircleGroup(ageCohort) }
                             .sortedByDescending { it.lastMessageAtMillis })
                     } catch (exception: Exception) {
                         onError(exception)
@@ -722,11 +753,11 @@ internal class PeopleRepository(context: Context) {
             }
     }
 
-    suspend fun createCircleGroup(uid: String, name: String): CircleGroup {
+    suspend fun createCircleGroup(uid: String, name: String, ageCohort: String): CircleGroup {
         requireSignedIn(uid)
         val trimmed = name.trim()
         require(trimmed.length in 1..80) { "Group names must contain 1–80 characters." }
-        val group = database().collection(CIRCLE_GROUPS).document()
+        val group = circleGroupsCollection(ageCohort).document()
         group.set(mapOf(
             "members" to listOf(uid),
             "admins" to listOf(uid),
@@ -739,36 +770,41 @@ internal class PeopleRepository(context: Context) {
             "lastMessageAt" to FieldValue.serverTimestamp(),
             "lastMessageId" to ""
         )).await()
-        return CircleGroup(group.id, trimmed, listOf(uid), listOf(uid), "", System.currentTimeMillis())
+        return CircleGroup(group.id, trimmed, listOf(uid), listOf(uid), "", System.currentTimeMillis(), ageCohort)
     }
 
-    suspend fun inviteCircleGroupMember(uid: String, groupId: String, inviteeUid: String) {
+    suspend fun inviteCircleGroupMember(uid: String, groupId: String, inviteeUid: String, ageCohort: String) {
         requireSignedIn(uid)
         require(groupId.matches(Regex("[A-Za-z0-9_-]{1,128}")))
         require(inviteeUid.matches(Regex("[A-Za-z0-9:_-]{1,128}")) && inviteeUid != uid)
-        val group = database().collection(CIRCLE_GROUPS).document(groupId)
+        val group = circleGroupDocument(groupId, ageCohort)
         val groupSnapshot = group.get().await()
         check(groupSnapshot.exists()) { "This group is no longer available." }
-        group.collection(CIRCLE_GROUP_INVITES).document(inviteeUid)
-            .set(mapOf(
+        val invite = mapOf(
                 "groupId" to groupId,
                 "groupName" to (groupSnapshot.getString("name") ?: "Circle group"),
                 "inviteeUid" to inviteeUid,
                 "invitedBy" to uid,
                 "status" to "pending",
                 "createdAt" to FieldValue.serverTimestamp()
-            )).await()
+            )
+        circleGroupInvites(group, ageCohort).document(inviteeUid).set(invite).await()
     }
 
     fun listenCircleGroupInvites(
         uid: String,
+        ageCohort: String,
         onChange: (List<Pair<String, String>>) -> Unit,
         onError: (Exception) -> Unit
     ): ListenerRegistration {
         requireSignedIn(uid)
-        return database().collectionGroup(CIRCLE_GROUP_INVITES)
+        val invites = database().collectionGroup(
+            if (ageCohort == UNVERIFIED_COHORT) UNVERIFIED_CIRCLE_GROUP_INVITES
+            else CIRCLE_GROUP_INVITES
+        )
             .whereEqualTo("inviteeUid", uid)
             .whereEqualTo("status", "pending")
+        return invites
             .limit(MAX_CONTACT_REQUESTS.toLong())
             .addSnapshotListener { snapshot, listenerError ->
                 if (listenerError != null) {
@@ -784,11 +820,11 @@ internal class PeopleRepository(context: Context) {
             }
     }
 
-    suspend fun acceptCircleGroupInvite(uid: String, groupId: String) {
+    suspend fun acceptCircleGroupInvite(uid: String, groupId: String, ageCohort: String) {
         requireSignedIn(uid)
         val database = database()
-        val group = database.collection(CIRCLE_GROUPS).document(groupId)
-        val invite = group.collection(CIRCLE_GROUP_INVITES).document(uid)
+        val group = circleGroupDocument(groupId, ageCohort)
+        val invite = circleGroupInvites(group, ageCohort).document(uid)
         database.runTransaction { transaction ->
             val groupSnapshot = transaction.get(group)
             val inviteSnapshot = transaction.get(invite)
@@ -811,20 +847,20 @@ internal class PeopleRepository(context: Context) {
         }.await()
     }
 
-    suspend fun renameCircleGroup(uid: String, groupId: String, name: String) {
+    suspend fun renameCircleGroup(uid: String, groupId: String, name: String, ageCohort: String) {
         requireSignedIn(uid)
         val trimmed = name.trim()
         require(trimmed.length in 1..80) { "Group names must contain 1–80 characters." }
-        database().collection(CIRCLE_GROUPS).document(groupId).update(mapOf(
+        circleGroupDocument(groupId, ageCohort).update(mapOf(
             "name" to trimmed,
             "updatedAt" to FieldValue.serverTimestamp()
         )).await()
     }
 
-    suspend fun leaveCircleGroup(uid: String, groupId: String) {
+    suspend fun leaveCircleGroup(uid: String, groupId: String, ageCohort: String) {
         requireSignedIn(uid)
         val database = database()
-        val group = database.collection(CIRCLE_GROUPS).document(groupId)
+        val group = circleGroupDocument(groupId, ageCohort)
         database.runTransaction { transaction ->
             val snapshot = transaction.get(group)
             check(snapshot.exists()) { "This group is no longer available." }
@@ -840,11 +876,11 @@ internal class PeopleRepository(context: Context) {
         }.await()
     }
 
-    suspend fun removeCircleGroupMember(uid: String, groupId: String, memberUid: String) {
+    suspend fun removeCircleGroupMember(uid: String, groupId: String, memberUid: String, ageCohort: String) {
         requireSignedIn(uid)
         require(memberUid != uid)
         val database = database()
-        val group = database.collection(CIRCLE_GROUPS).document(groupId)
+        val group = circleGroupDocument(groupId, ageCohort)
         database.runTransaction { transaction ->
             val snapshot = transaction.get(group)
             check(snapshot.exists()) { "This group is no longer available." }
@@ -858,9 +894,9 @@ internal class PeopleRepository(context: Context) {
         }.await()
     }
 
-    suspend fun promoteCircleGroupAdmin(uid: String, groupId: String, memberUid: String) {
+    suspend fun promoteCircleGroupAdmin(uid: String, groupId: String, memberUid: String, ageCohort: String) {
         requireSignedIn(uid)
-        val group = database().collection(CIRCLE_GROUPS).document(groupId)
+        val group = circleGroupDocument(groupId, ageCohort)
         database().runTransaction { transaction ->
             val snapshot = transaction.get(group)
             check(snapshot.exists()) { "This group is no longer available." }
@@ -881,11 +917,12 @@ internal class PeopleRepository(context: Context) {
     fun listenCircleGroupMessages(
         uid: String,
         groupId: String,
+        ageCohort: String,
         onChange: (List<SocialChatMessage>) -> Unit,
         onError: (Exception) -> Unit
     ): ListenerRegistration {
         requireSignedIn(uid)
-        return database().collection(CIRCLE_GROUPS).document(groupId)
+        return circleGroupDocument(groupId, ageCohort)
             .collection(MESSAGES)
             .orderBy("createdAt", Query.Direction.DESCENDING)
             .limit(MAX_SOCIAL_CHAT_MESSAGES.toLong())
@@ -905,11 +942,16 @@ internal class PeopleRepository(context: Context) {
             }
     }
 
-    suspend fun markCircleGroupMessagesRead(uid: String, groupId: String, messages: List<SocialChatMessage>) {
+    suspend fun markCircleGroupMessagesRead(
+        uid: String,
+        groupId: String,
+        ageCohort: String,
+        messages: List<SocialChatMessage>
+    ) {
         requireSignedIn(uid)
         require(uid.matches(Regex("[A-Za-z0-9:_-]{1,128}")))
         val unread = messages.filter { it.senderUid != uid && uid !in it.readBy }
-        val group = database().collection(CIRCLE_GROUPS).document(groupId)
+        val group = circleGroupDocument(groupId, ageCohort)
         unread.chunked(450).forEach { page ->
             val batch = database().batch()
             page.forEach { message ->
@@ -926,11 +968,12 @@ internal class PeopleRepository(context: Context) {
     fun listenCircleGroupTyping(
         uid: String,
         groupId: String,
+        ageCohort: String,
         onChange: (List<Pair<String, Long>>) -> Unit,
         onError: (Exception) -> Unit
     ): ListenerRegistration {
         requireSignedIn(uid)
-        return database().collection(CIRCLE_GROUPS).document(groupId)
+        return circleGroupDocument(groupId, ageCohort)
             .collection(TYPING_INDICATORS)
             .addSnapshotListener { snapshot, listenerError ->
                 if (listenerError != null) {
@@ -947,10 +990,10 @@ internal class PeopleRepository(context: Context) {
             }
     }
 
-    suspend fun setCircleGroupTyping(uid: String, groupId: String, typing: Boolean) {
+    suspend fun setCircleGroupTyping(uid: String, groupId: String, ageCohort: String, typing: Boolean) {
         requireSignedIn(uid)
         require(uid.matches(Regex("[A-Za-z0-9:_-]{1,128}")))
-        val indicator = database().collection(CIRCLE_GROUPS).document(groupId)
+        val indicator = circleGroupDocument(groupId, ageCohort)
             .collection(TYPING_INDICATORS).document(uid)
         if (typing) {
             indicator.set(mapOf(
@@ -965,6 +1008,7 @@ internal class PeopleRepository(context: Context) {
     suspend fun sendCircleGroupMessage(
         uid: String,
         groupId: String,
+        ageCohort: String,
         text: String,
         clientMessageId: String
     ) {
@@ -973,7 +1017,7 @@ internal class PeopleRepository(context: Context) {
         require(trimmed.isNotEmpty() && trimmed.length <= MAX_SOCIAL_MESSAGE_LENGTH)
         require(isValidSocialMessageId(clientMessageId))
         val database = database()
-        val group = database.collection(CIRCLE_GROUPS).document(groupId)
+        val group = circleGroupDocument(groupId, ageCohort)
         val message = group.collection(MESSAGES).document(clientMessageId)
         val created = database.runTransaction { transaction ->
             val groupSnapshot = transaction.get(group)
@@ -1008,7 +1052,8 @@ internal class PeopleRepository(context: Context) {
                     uid,
                     groupId,
                     clientMessageId,
-                    circleGroup = true
+                    circleGroup = true,
+                    circleGroupUnverified = ageCohort == UNVERIFIED_COHORT
                 )
             } catch (error: Exception) {
                 Log.e(TAG, "A sent Circle group message could not be queued for notification delivery.", error)
@@ -1216,9 +1261,9 @@ internal class PeopleRepository(context: Context) {
         callApiClient.notifyNewMessage(uid, chatId, messageId)
     }
 
-    suspend fun notifyCircleGroupMessage(uid: String, groupId: String, messageId: String) {
+    suspend fun notifyCircleGroupMessage(uid: String, groupId: String, messageId: String, unverified: Boolean) {
         requireSignedIn(uid)
-        callApiClient.notifyCircleGroupMessage(uid, groupId, messageId)
+        callApiClient.notifyCircleGroupMessage(uid, groupId, messageId, unverified)
     }
 
     suspend fun callIceServers(uid: String, chatId: String, callId: String): List<PeopleIceServer> {
@@ -1292,10 +1337,10 @@ internal class PeopleRepository(context: Context) {
             .set(mapOf("createdAt" to FieldValue.serverTimestamp())).await()
     }
 
-    suspend fun blockCircleGroupMember(uid: String, groupId: String, peerUid: String) {
+    suspend fun blockCircleGroupMember(uid: String, groupId: String, peerUid: String, ageCohort: String) {
         requireSignedIn(uid)
         require(groupId.isNotBlank() && peerUid.isNotBlank() && peerUid != uid)
-        database().collection(CIRCLE_GROUPS).document(groupId)
+        circleGroupDocument(groupId, ageCohort)
             .collection("blockedUsers").document(peerUid)
             .set(
                 mapOf(
@@ -1342,12 +1387,18 @@ internal class PeopleRepository(context: Context) {
         )).await()
     }
 
-    suspend fun reportCircleGroupMember(uid: String, groupId: String, peerUid: String, reason: String) {
+    suspend fun reportCircleGroupMember(
+        uid: String,
+        groupId: String,
+        peerUid: String,
+        reason: String,
+        ageCohort: String
+    ) {
         val trimmed = validatedReportReason(uid, peerUid, reason)
         require(groupId.isNotBlank())
         database().collection(SAFETY_REPORTS).add(mapOf(
             "reporterUid" to uid,
-            "surface" to "circle_group",
+            "surface" to if (ageCohort == UNVERIFIED_COHORT) "unverified_circle_group" else "circle_group",
             "groupId" to groupId,
             "targetId" to peerUid,
             "reason" to trimmed,
@@ -1547,7 +1598,7 @@ internal class PeopleRepository(context: Context) {
         )
     }
 
-    private fun DocumentSnapshot.toCircleGroup(): CircleGroup {
+    private fun DocumentSnapshot.toCircleGroup(ageCohort: String): CircleGroup {
         val members = (get("members") as? List<*>)?.filterIsInstance<String>()
             ?: error("A Circle group is missing its members.")
         val admins = (get("admins") as? List<*>)?.filterIsInstance<String>()
@@ -1558,7 +1609,8 @@ internal class PeopleRepository(context: Context) {
             members = members,
             admins = admins,
             lastMessage = getString("lastMessage").orEmpty(),
-            lastMessageAtMillis = getTimestamp("lastMessageAt")?.toDate()?.time ?: 0L
+            lastMessageAtMillis = getTimestamp("lastMessageAt")?.toDate()?.time ?: 0L,
+            ageCohort = ageCohort
         )
     }
 
@@ -1613,18 +1665,40 @@ internal class PeopleRepository(context: Context) {
 
     suspend fun ensureCirclePrivacyProfile(uid: String, ageCohort: String): CirclePrivacyProfile {
         requireSignedIn(uid)
-        require(ageCohort in setOf("teen", "adult"))
+        require(ageCohort in setOf("unverified", "teen", "adult"))
         val document = database().collection(CIRCLE_PROFILES).document(uid)
         val existing = document.get().await()
         if (existing.exists()) {
+            if (existing.getString("ageCohort") != ageCohort && ageCohort != "adult") {
+                document.update(
+                    mapOf(
+                        "ageCohort" to ageCohort,
+                        "handleLookupEnabled" to false,
+                        "lastSeenVisibility" to "nobody",
+                        "onlineVisibility" to "nobody",
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+                return document.get().await().toCirclePrivacyProfile(uid, ageCohort)
+            }
+            if (existing.getString("ageCohort") != ageCohort) {
+                document.update(
+                    mapOf(
+                        "ageCohort" to ageCohort,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+                return document.get().await().toCirclePrivacyProfile(uid, ageCohort)
+            }
             return existing.toCirclePrivacyProfile(uid, ageCohort)
         }
+        val privateDefaults = ageCohort != "adult"
         val profile = mapOf(
             "uid" to uid,
             "ageCohort" to ageCohort,
             "handleLookupEnabled" to false,
-            "lastSeenVisibility" to if (ageCohort == "teen") "nobody" else "contacts",
-            "onlineVisibility" to if (ageCohort == "teen") "nobody" else "contacts",
+            "lastSeenVisibility" to if (privateDefaults) "nobody" else "contacts",
+            "onlineVisibility" to if (privateDefaults) "nobody" else "contacts",
             "photoVisibility" to "contacts",
             "updatedAt" to FieldValue.serverTimestamp()
         )
@@ -1633,8 +1707,8 @@ internal class PeopleRepository(context: Context) {
             uid = uid,
             ageCohort = ageCohort,
             handleLookupEnabled = false,
-            lastSeenVisibility = if (ageCohort == "teen") "nobody" else "contacts",
-            onlineVisibility = if (ageCohort == "teen") "nobody" else "contacts",
+            lastSeenVisibility = if (privateDefaults) "nobody" else "contacts",
+            onlineVisibility = if (privateDefaults) "nobody" else "contacts",
             photoVisibility = "contacts"
         )
     }
@@ -1647,14 +1721,15 @@ internal class PeopleRepository(context: Context) {
         onlineVisibility: String
     ) {
         requireSignedIn(uid)
-        val lookup = if (ageCohort == "teen") handleLookupEnabled else handleLookupEnabled
-        val lastSeen = if (ageCohort == "teen") "nobody" else lastSeenVisibility
-        val online = if (ageCohort == "teen") "nobody" else onlineVisibility
+        require(ageCohort in setOf("unverified", "teen", "adult"))
+        val privateDefaults = ageCohort != "adult"
+        val lastSeen = if (privateDefaults) "nobody" else lastSeenVisibility
+        val online = if (privateDefaults) "nobody" else onlineVisibility
         database().collection(CIRCLE_PROFILES).document(uid).update(
             mapOf(
                 "uid" to uid,
                 "ageCohort" to ageCohort,
-                "handleLookupEnabled" to lookup,
+                "handleLookupEnabled" to handleLookupEnabled,
                 "lastSeenVisibility" to lastSeen,
                 "onlineVisibility" to online,
                 "photoVisibility" to "contacts",
@@ -1668,7 +1743,7 @@ internal class PeopleRepository(context: Context) {
         val normalized = normalizeCircleHandle(handle)
         require(isValidCircleHandle(normalized)) { "Choose a handle that starts with a letter and uses 3 to 20 letters, numbers, or underscores." }
         ensureCirclePrivacyProfile(uid, ageCohort)
-        if (ageCohort == "teen") {
+        if (ageCohort != "adult") {
             val profile = database().collection(CIRCLE_PROFILES).document(uid).get().await()
             check(profile.getBoolean("handleLookupEnabled") == true) {
                 "Turn on handle lookup before claiming a handle."
@@ -1689,8 +1764,9 @@ internal class PeopleRepository(context: Context) {
         return null
     }
 
-    suspend fun createCircleInviteLink(uid: String): String {
+    suspend fun createCircleInviteLink(uid: String, ageCohort: String): String {
         requireSignedIn(uid)
+        ensureCirclePrivacyProfile(uid, ageCohort)
         val token = newCircleInviteToken()
         database().collection(CIRCLE_INVITE_LINKS).document(token).set(
             mapOf(
@@ -1707,9 +1783,10 @@ internal class PeopleRepository(context: Context) {
         return callApiClient.lookupCircleHandle(uid, normalizeCircleHandle(handle))
     }
 
-    suspend fun sendCircleHandleRequest(uid: String, peerUid: String) {
+    suspend fun sendCircleHandleRequest(uid: String, peerUid: String, ageCohort: String) {
         requireSignedIn(uid)
         require(uid != peerUid)
+        ensureCirclePrivacyProfile(uid, ageCohort)
         database().collection(CIRCLE_CONTACTS).document(peerUid).collection(CONTACTS).document(uid)
             .set(mapOf(
                 "status" to "pending",
@@ -1718,8 +1795,9 @@ internal class PeopleRepository(context: Context) {
             )).await()
     }
 
-    suspend fun acceptCircleHandleRequest(uid: String, peerUid: String) {
+    suspend fun acceptCircleHandleRequest(uid: String, peerUid: String, ageCohort: String) {
         requireSignedIn(uid)
+        ensureCirclePrivacyProfile(uid, ageCohort)
         val database = database()
         val incoming = database.collection(CIRCLE_CONTACTS).document(uid).collection(CONTACTS).document(peerUid)
         val reciprocal = database.collection(CIRCLE_CONTACTS).document(peerUid).collection(CONTACTS).document(uid)
@@ -1740,8 +1818,14 @@ internal class PeopleRepository(context: Context) {
         }.await()
     }
 
-    suspend fun redeemCircleInvite(uid: String, token: String, source: String = "invite") {
+    suspend fun redeemCircleInvite(
+        uid: String,
+        token: String,
+        ageCohort: String,
+        source: String = "invite"
+    ) {
         requireSignedIn(uid)
+        ensureCirclePrivacyProfile(uid, ageCohort)
         require(token.matches(CIRCLE_INVITE_TOKEN_PATTERN.toRegex()))
         require(source in setOf("invite", "qr"))
         val invite = database().collection(CIRCLE_INVITE_LINKS).document(token).get().await()
@@ -2002,6 +2086,8 @@ internal class PeopleRepository(context: Context) {
         const val INCOMING_REQUESTS = "incoming"
         const val CONTACT_APPROVALS = "peopleContactApprovals"
         const val CIRCLE_GROUPS = "circleGroups"
+        const val UNVERIFIED_CIRCLE_GROUPS = "unverifiedCircleGroups"
+        const val UNVERIFIED_COHORT = CIRCLE_COHORT_UNVERIFIED
         const val CIRCLE_CONTACTS = "circleContacts"
         const val CONTACTS = "contacts"
         const val CIRCLE_PROFILES = "circleProfiles"
@@ -2009,6 +2095,7 @@ internal class PeopleRepository(context: Context) {
         const val CIRCLE_INVITE_LINKS = "circleInviteLinks"
         const val CIRCLE_DIRECT_CHATS = "circleDirectChats"
         const val CIRCLE_GROUP_INVITES = "invites"
+        const val UNVERIFIED_CIRCLE_GROUP_INVITES = "unverifiedInvites"
         const val TYPING_INDICATORS = "typingIndicators"
         const val CALLS = "calls"
         const val CALLER_CANDIDATES = "callerCandidates"

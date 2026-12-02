@@ -36,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import com.snigtus.dost.ui.theme.LocalDostThemePreset
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -59,6 +60,7 @@ internal fun FriendProfileScreen(
     onPauseProactive: (Long) -> Unit,
     onResumeProactive: () -> Unit
 ) {
+    val themePreset = LocalDostThemePreset.current
     var showScheduleEditor by remember(friend.id) { mutableStateOf(false) }
     var showReminderEditor by remember(friend.id) { mutableStateOf(false) }
     var editingReminder by remember(friend.id) { mutableStateOf<PlannedEvent?>(null) }
@@ -85,7 +87,10 @@ internal fun FriendProfileScreen(
             modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape((themePreset.cornerRadiusDp + 4).dp)
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(18.dp),
                     horizontalArrangement = Arrangement.spacedBy(16.dp),

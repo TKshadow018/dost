@@ -272,7 +272,11 @@ function dost_message_push_request_is_valid($request)
             || (count($request) === 3
                 && ((isset($request['cipher']) && $request['cipher'] === true)
                     || (isset($request['circle_group']) && $request['circle_group'] === true)
-                    || (isset($request['circle_direct']) && $request['circle_direct'] === true))))
+                    || (isset($request['circle_direct']) && $request['circle_direct'] === true)))
+            || (count($request) === 4
+                && isset($request['circle_group'], $request['circle_group_unverified'])
+                && $request['circle_group'] === true
+                && $request['circle_group_unverified'] === true))
         && isset($request['chat_id'], $request['message_id'])
         && is_string($request['chat_id'])
         && is_string($request['message_id'])
@@ -456,7 +460,16 @@ function dost_call_cipher_cohort_is_eligible($claims)
         && in_array($claims['dostAgeCohort'], array('teen', 'adult'), true);
 }
 
-function dost_call_user_is_cipher_eligible($projectId, $serviceToken, $uid)
+function dost_call_circle_cohort($claims)
+{
+    if (!is_array($claims)) {
+        return '';
+    }
+    $cohort = $claims['dostAgeCohort'] ?? 'unverified';
+    return in_array($cohort, array('unverified', 'teen', 'adult'), true) ? $cohort : '';
+}
+
+function dost_call_user_circle_cohort($projectId, $serviceToken, $uid)
 {
     $response = dost_call_http_json(
         'POST',
@@ -469,14 +482,23 @@ function dost_call_user_is_cipher_eligible($projectId, $serviceToken, $uid)
         || !is_string($response['body']['users'][0]['localId'])
         || !hash_equals($uid, $response['body']['users'][0]['localId'])
     ) {
-        return false;
+        return '';
     }
     $customAttributes = $response['body']['users'][0]['customAttributes'] ?? '{}';
     if (!is_string($customAttributes)) {
-        return false;
+        return '';
     }
     $claims = json_decode($customAttributes, true);
-    return dost_call_cipher_cohort_is_eligible($claims);
+    return dost_call_circle_cohort($claims);
+}
+
+function dost_call_user_is_cipher_eligible($projectId, $serviceToken, $uid)
+{
+    return in_array(
+        dost_call_user_circle_cohort($projectId, $serviceToken, $uid),
+        array('teen', 'adult'),
+        true
+    );
 }
 
 function dost_call_authorize($settings, $idToken, $chatId, $callId, $requireRinging, $rateLimitScope = '', $rateLimit = 0)

@@ -93,12 +93,13 @@ class PeopleCallActivity : ComponentActivity() {
         calleeUid = intent.getStringExtra(EXTRA_CALLEE_UID).orEmpty()
         peerName = intent.getStringExtra(EXTRA_PEER_NAME).orEmpty().ifBlank { "Dost user" }.take(60)
         requestedMediaType = intent.getStringExtra(EXTRA_MEDIA_TYPE).orEmpty().ifBlank { "audio" }
-        language = DostStore(this).language()
+        val store = DostStore(this)
+        language = store.language()
         uid = FirebaseAuthRepository(applicationContext).currentAccount?.uid.orEmpty()
         peerUid = if (uid == callerUid) calleeUid else callerUid
 
         setContent {
-            DostTheme {
+            DostTheme(preset = store.themePreset()) {
                 val state by engine.state.collectAsState()
                 PeopleCallScreen(
                     language = language,

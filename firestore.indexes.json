@@ -47,6 +47,20 @@
       ]
     },
     {
+      "collectionGroup": "unverifiedInvites",
+      "queryScope": "COLLECTION_GROUP",
+      "fields": [
+        {
+          "fieldPath": "inviteeUid",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "status",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
       "collectionGroup": "circleDirectChats",
       "queryScope": "COLLECTION",
       "fields": [

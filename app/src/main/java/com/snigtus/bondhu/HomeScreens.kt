@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SportsEsports
@@ -45,6 +46,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.tooling.preview.*
 import androidx.compose.ui.unit.*
+import com.snigtus.dost.ui.theme.DostThemePreset
+import com.snigtus.dost.ui.theme.LocalDostThemePreset
+import com.snigtus.dost.ui.messaging.ConversationRowPresentation
+import com.snigtus.dost.ui.messaging.ConversationRowView
+import com.snigtus.dost.ui.messaging.MessagingThemePreview
 import com.snigtus.dost.ui.theme.DostTheme
 import kotlinx.coroutines.*
 import java.text.DateFormat
@@ -251,6 +257,7 @@ internal fun HomeScreen(
     val messageMap = ConversationManager.messages.collectAsState().value
     val bangla = language == AppLanguage.BANGLA
     val hindi = language == AppLanguage.HINDI
+    val themePreset = LocalDostThemePreset.current
     var showSearch by rememberSaveable { mutableStateOf(false) }
     val customFriendCount = friends.count { it.catalogId.isBlank() }
     val systemFriendCount = friends.size - customFriendCount
@@ -284,14 +291,25 @@ internal fun HomeScreen(
                 title = {
                     Text(
                         when {
-                            circleOnly && bangla -> "Circle"
-                            circleOnly && hindi -> "Circle"
-                            circleOnly -> "Circle"
+                            circleOnly && bangla -> "বন্ধুসার্কেল"
+                            circleOnly && hindi -> "मित्र मंडली"
+                            circleOnly -> "Friend Circle"
+                            themePreset == DostThemePreset.APPLE_MESSAGES && bangla -> "বার্তা"
+                            themePreset == DostThemePreset.APPLE_MESSAGES && hindi -> "संदेश"
+                            themePreset == DostThemePreset.APPLE_MESSAGES -> "Messages"
                             bangla -> "চ্যাট"
                             hindi -> "चैट"
                             else -> "Chats"
                         },
-                        style = MaterialTheme.typography.headlineSmall
+                        style = when (themePreset) {
+                            DostThemePreset.APPLE_MESSAGES -> MaterialTheme.typography.headlineMedium.copy(
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+                            )
+                            DostThemePreset.WHATSAPP -> MaterialTheme.typography.titleLarge.copy(
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                            )
+                            else -> MaterialTheme.typography.headlineSmall
+                        }
                     )
                 },
                 actions = {
@@ -319,11 +337,18 @@ internal fun HomeScreen(
                             contentDescription = when { bangla -> "খেলা"; hindi -> "खेल"; else -> "Games" }
                         )
                     }
-                    if (!circleContactsComingSoon && (!circleOnly || peopleEnabled)) TextButton(onClick = if (circleOnly) onOpenPeople else onOpenDiscover) {
+                    if (!circleContactsComingSoon && circleOnly && peopleEnabled) IconButton(onClick = onOpenPeople) {
+                        Icon(
+                            imageVector = Icons.Filled.PersonAdd,
+                            contentDescription = when {
+                                bangla -> "বন্ধু যোগ করুন"
+                                hindi -> "संपर्क जोड़ें"
+                                else -> "Add contact"
+                            }
+                        )
+                    }
+                    if (!circleContactsComingSoon && !circleOnly) TextButton(onClick = onOpenDiscover) {
                         Text(when {
-                            circleOnly && bangla -> "যোগাযোগ যোগ করুন"
-                            circleOnly && hindi -> "संपर्क जोड़ें"
-                            circleOnly -> "Add contact"
                             bangla -> "নতুন চ্যাট"
                             hindi -> "नई चैट"
                             else -> "New chat"
@@ -378,14 +403,11 @@ internal fun HomeScreen(
                     )
                 }
             }
-            item {
+            if (!circleOnly) item {
                 Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(
                             when {
-                                circleOnly && bangla -> "আপনার Circle চ্যাট"
-                                circleOnly && hindi -> "आपकी Circle चैट"
-                                circleOnly -> "Your Circle chats"
                                 bangla -> "কথোপকথন"
                                 hindi -> "बातचीत"
                                 else -> "Conversations"
@@ -489,6 +511,7 @@ internal fun HomeScreen(
                         language = language,
                         loading = peopleInboxLoading,
                         error = peopleInboxError,
+                        circleOnly = circleOnly,
                         onRetry = onRetryPeopleInbox,
                         onOpenPeople = onOpenPeople
                     )
@@ -705,6 +728,7 @@ private fun PeopleInboxStatus(
     language: AppLanguage,
     loading: Boolean,
     error: String?,
+    circleOnly: Boolean,
     onRetry: () -> Unit,
     onOpenPeople: () -> Unit
 ) {
@@ -720,14 +744,14 @@ private fun PeopleInboxStatus(
             Text(
                 when {
                     loading -> when (language) {
-                        AppLanguage.BANGLA -> "মানুষের চ্যাট লোড হচ্ছে…"
-                        AppLanguage.HINDI -> "लोगों की चैट लोड हो रही हैं…"
-                        AppLanguage.ENGLISH -> "Loading People chats…"
+                        AppLanguage.BANGLA -> if (circleOnly) "Circle গ্রুপ লোড হচ্ছে…" else "মানুষের চ্যাট লোড হচ্ছে…"
+                        AppLanguage.HINDI -> if (circleOnly) "Circle समूह लोड हो रहे हैं…" else "लोगों की चैट लोड हो रही हैं…"
+                        AppLanguage.ENGLISH -> if (circleOnly) "Loading Circle groups…" else "Loading People chats…"
                     }
                     error != null -> when (language) {
-                        AppLanguage.BANGLA -> "মানুষের চ্যাট লোড করা যায়নি: ${error.take(120)}"
-                        AppLanguage.HINDI -> "लोगों की चैट लोड नहीं हो सकीं: ${error.take(120)}"
-                        AppLanguage.ENGLISH -> "People chats couldn't load: ${error.take(120)}"
+                        AppLanguage.BANGLA -> "${if (circleOnly) "Circle গ্রুপ" else "মানুষের চ্যাট"} লোড করা যায়নি: ${error.take(120)}"
+                        AppLanguage.HINDI -> "${if (circleOnly) "Circle समूह" else "लोगों की चैट"} लोड नहीं हो सकीं: ${error.take(120)}"
+                        AppLanguage.ENGLISH -> "${if (circleOnly) "Circle groups" else "People chats"} couldn't load: ${error.take(120)}"
                     }
                     else -> ""
                 },
@@ -745,9 +769,9 @@ private fun PeopleInboxStatus(
                     }
                     TextButton(onClick = onOpenPeople) {
                         Text(when (language) {
-                            AppLanguage.BANGLA -> "People খুলুন"
-                            AppLanguage.HINDI -> "People खोलें"
-                            AppLanguage.ENGLISH -> "Open People"
+                            AppLanguage.BANGLA -> if (circleOnly) "Circle খুলুন" else "People খুলুন"
+                            AppLanguage.HINDI -> if (circleOnly) "Circle खोलें" else "People खोलें"
+                            AppLanguage.ENGLISH -> if (circleOnly) "Open Circle" else "Open People"
                         })
                     }
                 }
@@ -1414,50 +1438,43 @@ private fun FriendRow(
             hindi -> "प्रोफ़ाइल नहीं बनी। फिर कोशिश के लिए खोलें।"
             else -> "Profile wasn't created. Open to retry."
         }
-        else -> {
-            val lastActivity = lastMessage?.content?.take(36) ?: friendshipLevel(friend.friendshipScore, language)
-            val available = friend.replyAvailableAt(ZonedDateTime.now(validZoneId(friend.timeZoneId))) == null
-            val status = when {
-                bangla && available -> "উপলভ্য"
-                bangla -> "ব্যস্ত"
-                hindi && available -> "उपलब्ध"
-                hindi -> "व्यस्त"
-                available -> "Available"
-                else -> "Busy"
-            }
-            "$status · $lastActivity"
+        lastMessage == null -> when {
+            bangla -> "কথা শুরু করতে ট্যাপ করুন"
+            hindi -> "बात शुरू करने के लिए टैप करें"
+            else -> "Tap to start chatting"
         }
+        lastMessage.content.isBlank() && lastMessage.imagePath.isNotBlank() -> when {
+            bangla -> "ছবি"
+            hindi -> "फ़ोटो"
+            else -> "Photo"
+        }
+        else -> lastMessage.content
     }
+    val lastMessageTime = lastMessage?.timestampMillis?.takeIf { it > 0L }?.let {
+        java.time.Instant.ofEpochMilli(it)
+            .atZone(java.time.ZoneId.systemDefault())
+            .format(java.time.format.DateTimeFormatter.ofPattern("h:mm a"))
+    }.orEmpty()
     androidx.compose.foundation.layout.Box {
-        Row(modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenChat).padding(start = 18.dp, end = 8.dp, top = 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            FriendPhoto(friend.photoUri, friend.name, Modifier.size(46.dp).clip(CircleShape))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    (if (friend.favorite) "★ " else "") + friend.name +
-                        if (friend.mood.isNotBlank()) " ${friend.mood}" else "",
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = if (unread > 0) androidx.compose.ui.text.font.FontWeight.Bold
-                        else MaterialTheme.typography.titleMedium.fontWeight
-                    )
-                )
-                Text(
-                    subtitle,
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontWeight = if (unread > 0) androidx.compose.ui.text.font.FontWeight.Bold
-                        else MaterialTheme.typography.bodyMedium.fontWeight
-                    ), maxLines = 1,
-                    color = if (friend.profilePending && profileFailed && !profileGenerating) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            LinearProgressIndicator(progress = { friend.friendshipScore / 100f }, modifier = Modifier.size(width = 56.dp, height = 6.dp))
-            if (unread > 0) Badge { Text(unread.coerceAtMost(99).toString()) }
-            IconButton(onClick = { menuExpanded = true }) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_more_vert),
-                    contentDescription = when { bangla -> "বন্ধুর বিকল্প"; hindi -> "दोस्त के विकल्प"; else -> "Friend options" }
-                )
-            }
-        }
+        ConversationRowView(
+            presentation = ConversationRowPresentation(
+                title = friend.name + if (friend.mood.isNotBlank()) " ${friend.mood}" else "",
+                preview = subtitle,
+                time = lastMessageTime,
+                photoUri = friend.photoUri,
+                unreadCount = unread,
+                isFavorite = friend.favorite,
+                isPreviewError = (friend.profilePending && profileFailed && !profileGenerating) ||
+                    lastMessage?.category == ERROR_MESSAGE_CATEGORY,
+                optionsDescription = when {
+                    bangla -> "বন্ধুর বিকল্প"
+                    hindi -> "दोस्त के विकल्प"
+                    else -> "Friend options"
+                }
+            ),
+            onOpen = onOpenChat,
+            onOptions = { menuExpanded = true }
+        )
         DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
             DropdownMenuItem(
                 text = {
@@ -1628,6 +1645,7 @@ internal fun TimeZonePicker(label: String, timeZoneId: String, onTimeZoneChange:
 internal fun SettingsScreen(
     language: AppLanguage,
     chatLanguage: AppLanguage,
+    selectedTheme: DostThemePreset,
     exploreAvailable: Boolean,
     exploreEnabled: Boolean,
     exploreDisclosureAccepted: Boolean,
@@ -1657,6 +1675,7 @@ internal fun SettingsScreen(
     onDeleteFriend: (Friend) -> Unit,
     onLanguageChange: (AppLanguage) -> Unit,
     onChatLanguageChange: (AppLanguage) -> Unit,
+    onThemeChange: (DostThemePreset) -> Unit,
     onShowFriendCountChange: (Boolean) -> Unit,
     onUserTimeZoneChange: (String) -> Unit,
     onAnonymousTelemetryChange: (Boolean) -> Unit,
@@ -1772,6 +1791,19 @@ internal fun SettingsScreen(
                     AppLanguage.HINDI -> "ऐप प्राथमिकताएँ"
                     AppLanguage.ENGLISH -> "App preferences"
                 }) {
+                    Text(when (language) {
+                        AppLanguage.BANGLA -> "চ্যাটের ধরন"
+                        AppLanguage.HINDI -> "चैट शैली"
+                        AppLanguage.ENGLISH -> "Messaging style"
+                    }, style = MaterialTheme.typography.titleSmall)
+                    DostThemePreset.entries.forEach { preset ->
+                        ThemeOptionButton(
+                            preset = preset,
+                            selected = selectedTheme == preset,
+                            language = language,
+                            onClick = { onThemeChange(preset) }
+                        )
+                    }
                     Text(when (language) {
                         AppLanguage.BANGLA -> "অ্যাপের ভাষা"
                         AppLanguage.HINDI -> "ऐप की भाषा"
@@ -2045,7 +2077,7 @@ internal fun SettingsScreen(
             item {
                 SettingsSection("Privacy") {
                     Text(
-                        "Dost is for ages 13 and older. Teens can use teen-safe AI, but not stranger discovery or Explore Plus; both require server-verified 18+ eligibility.",
+                        "Dost is intended for ages 13 and older. General app access does not require age verification. Public People discovery and Explore Plus require server-verified 18+ eligibility when opened.",
                         style = MaterialTheme.typography.bodySmall
                     )
                     OutlinedButton(onClick = onOpenPrivacy, modifier = Modifier.fillMaxWidth()) {
@@ -2220,7 +2252,7 @@ internal fun PrivacyScreen(onBack: () -> Unit, onOpenPrivacyPolicy: () -> Unit) 
             item {
                 SettingsSection("Age and audience") {
                     Text(
-                        "Under-13 users cannot create an account. Teens aged 13–17 have private-by-default settings and can use teen-safe AI, but not stranger discovery or Explore Plus. Stranger discovery and Explore Plus require server-verified 18+ eligibility."
+                        "Dost is intended for ages 13 and older; general setup does not verify age. Public People discovery and Explore Plus require server-verified 18+ eligibility when opened."
                     )
                 }
             }
@@ -2252,6 +2284,84 @@ private fun SettingsSection(title: String, content: @Composable ColumnScope.() -
                 content()
             }
         )
+    }
+}
+
+@Composable
+private fun ThemeOptionButton(
+    preset: DostThemePreset,
+    selected: Boolean,
+    language: AppLanguage,
+    onClick: () -> Unit
+) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(
+            width = if (selected) 2.dp else 1.dp,
+            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+        ),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = if (selected) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface
+        ),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            MessagingThemePreview(preset)
+            Column(
+                modifier = Modifier.weight(1f).padding(start = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(themePresetName(preset), style = MaterialTheme.typography.titleSmall)
+                Text(
+                    themePresetDescription(preset, language),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            RadioButton(selected = selected, onClick = null)
+        }
+    }
+}
+
+private fun themePresetName(preset: DostThemePreset): String = when (preset) {
+    DostThemePreset.MESSENGER -> "Facebook Messenger"
+    DostThemePreset.VIBER -> "Viber"
+    DostThemePreset.WHATSAPP -> "WhatsApp"
+    DostThemePreset.PURE_BLACK -> "Pure Black"
+    DostThemePreset.APPLE_MESSAGES -> "Apple Messages"
+}
+
+private fun themePresetDescription(preset: DostThemePreset, language: AppLanguage): String = when (preset) {
+    DostThemePreset.MESSENGER -> when (language) {
+        AppLanguage.BANGLA -> "মেসেঞ্জার তালিকা • নীল বার্তা"
+        AppLanguage.HINDI -> "मैसेंजर सूची • नीले संदेश"
+        AppLanguage.ENGLISH -> "Messenger-style list and blue bubbles"
+    }
+    DostThemePreset.VIBER -> when (language) {
+        AppLanguage.BANGLA -> "ভাইবারের বেগুনি • গোলাকার বার্তা"
+        AppLanguage.HINDI -> "वाइबर बैंगनी • गोल संदेश"
+        AppLanguage.ENGLISH -> "Viber-style violet and rounded bubbles"
+    }
+    DostThemePreset.WHATSAPP -> when (language) {
+        AppLanguage.BANGLA -> "হোয়াটসঅ্যাপ সবুজ • হালকা চ্যাট"
+        AppLanguage.HINDI -> "व्हाट्सऐप हरा • हल्की चैट"
+        AppLanguage.ENGLISH -> "WhatsApp-style green and light chat"
+    }
+    DostThemePreset.PURE_BLACK -> when (language) {
+        AppLanguage.BANGLA -> "বিশুদ্ধ কালো • সাদাকালো"
+        AppLanguage.HINDI -> "शुद्ध काला • मोनोक्रोम"
+        AppLanguage.ENGLISH -> "True black • monochrome"
+    }
+    DostThemePreset.APPLE_MESSAGES -> when (language) {
+        AppLanguage.BANGLA -> "মেসেজেস নীল • iMessage বার্তা"
+        AppLanguage.HINDI -> "मैसेजेस नीला • iMessage संदेश"
+        AppLanguage.ENGLISH -> "Messages-style list and iMessage bubbles"
     }
 }
 

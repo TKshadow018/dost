@@ -35,6 +35,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.*
 import androidx.compose.ui.unit.*
 import com.snigtus.dost.ui.theme.DostTheme
+import com.snigtus.dost.ui.theme.DostThemePreset
+import com.snigtus.dost.ui.theme.LocalDostThemePreset
+import com.snigtus.dost.ui.messaging.MessageActionPresentation
+import com.snigtus.dost.ui.messaging.MessageBubblePresentation
+import com.snigtus.dost.ui.messaging.MessageBubbleView
+import com.snigtus.dost.ui.messaging.MessageComposerPresentation
+import com.snigtus.dost.ui.messaging.MessageComposerView
+import com.snigtus.dost.ui.messaging.messagingThemeTokens
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.*
 
@@ -49,6 +57,8 @@ internal fun ChatScreen(
     profileGenerating: Boolean, profileError: ProfileFailure?, onRetryProfile: () -> Unit, onUseBasicProfile: () -> Unit
 ) {
     val context = LocalContext.current
+    val themePreset = LocalDostThemePreset.current
+    val messageTheme = messagingThemeTokens(themePreset)
     val messageMap = ConversationManager.messages.collectAsState().value
     val messages = messageMap[friend.id] ?: store.loadMessages(friend.id)
     var draft by remember(friend.id) { mutableStateOf(initialDraft) }
@@ -156,7 +166,7 @@ internal fun ChatScreen(
         if (itemCount > 0) listState.animateScrollToItem(itemCount - 1)
     }
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = messageTheme.conversationBackground,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
@@ -172,7 +182,15 @@ internal fun ChatScreen(
                                 friend.name + if (friend.mood.isNotBlank()) " ${friend.mood}" else "",
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.titleMedium
+                                style = when (themePreset) {
+                                    DostThemePreset.APPLE_MESSAGES -> MaterialTheme.typography.titleLarge.copy(
+                                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                                    )
+                                    DostThemePreset.WHATSAPP -> MaterialTheme.typography.titleMedium.copy(
+                                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                                    )
+                                    else -> MaterialTheme.typography.titleMedium
+                                }
                             )
                             Text(
                                 busyUntil?.let {
@@ -394,7 +412,12 @@ internal fun ChatScreen(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
                 )
             }
-            LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.Bottom), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 12.dp)) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = if (themePreset == DostThemePreset.APPLE_MESSAGES) 12.dp else 16.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.Bottom),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 12.dp)
+            ) {
                 if (showConversationStarters && messages.none { it.role == "user" } && !profileBlocked) item {
                     Card(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                         Column(
@@ -539,120 +562,72 @@ internal fun ChatScreen(
             if (friend.profilePending) {
                 ProfileCreationNotice(language, profileGenerating, profileError, onRetryProfile, onUseBasicProfile)
             }
-            Surface(
-                color = MaterialTheme.colorScheme.surface,
-                shadowElevation = 6.dp,
-                modifier = Modifier.imePadding()
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (selectedImagePath.isNotBlank()) {
-                        val preview = remember(selectedImagePath) { BitmapFactory.decodeFile(selectedImagePath)?.asImageBitmap() }
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (preview != null) Image(
-                                preview,
-                                contentDescription = chatLabel(language, "Selected image", "নির্বাচিত ছবি", "चुनी गई फ़ोटो"),
-                                modifier = Modifier.size(72.dp).clip(RoundedCornerShape(8.dp))
-                            )
-                            TextButton(onClick = {
-                                File(selectedImagePath).takeIf { it.isFile }?.delete()
-                                selectedImagePath = ""
-                                onImageDraftChange("")
-                            }) { Text(chatLabel(language, "Remove image", "ছবি সরান", "फ़ोटो हटाएँ")) }
-                        }
-                    }
-                    val canSend = !profileBlocked && (draft.isNotBlank() || selectedImagePath.isNotBlank())
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IconButton(
-                            onClick = { imagePicker.launch("image/*") },
-                            enabled = !profileBlocked,
-                            modifier = Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant)
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_photo),
-                                contentDescription = when {
-                                    bangla -> "ছবি সংযুক্ত করুন"
-                                    hindi -> "फ़ोटो जोड़ें"
-                                    else -> "Attach photo"
-                                },
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        BasicTextField(
-                            value = draft,
-                            onValueChange = { draft = it; onDraftChange(it) },
-                            enabled = !profileBlocked,
-                            modifier = Modifier.weight(1f)
-                                .clip(RoundedCornerShape(24.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .padding(horizontal = 16.dp, vertical = 12.dp)
-                                .semantics {
-                                    contentDescription = chatLabel(language, "Message", "বার্তা", "संदेश")
-                                },
-                            textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
-                            maxLines = 4,
-                            decorationBox = { innerTextField ->
-                                Box(contentAlignment = Alignment.CenterStart) {
-                                    if (draft.isBlank()) {
-                                        Text(
-                                            when { bangla -> "একটি মেসেজ লিখুন..."; hindi -> "संदेश लिखें..."; else -> "Write a message..." },
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            style = MaterialTheme.typography.bodyLarge
-                                        )
-                                    }
-                                    innerTextField()
-                                }
-                            }
+            val selectedImagePreview = remember(selectedImagePath) {
+                selectedImagePath.takeIf { it.isNotBlank() && File(it).isFile }
+                    ?.let(BitmapFactory::decodeFile)?.asImageBitmap()
+            }
+            val canSend = !profileBlocked && (draft.isNotBlank() || selectedImagePath.isNotBlank())
+            MessageComposerView(
+                presentation = MessageComposerPresentation(
+                    draft = draft,
+                    enabled = !profileBlocked,
+                    canSend = canSend,
+                    hasSelectedImage = selectedImagePath.isNotBlank(),
+                    selectedImage = selectedImagePreview,
+                    placeholder = when {
+                        bangla -> "একটি মেসেজ লিখুন..."
+                        hindi -> "संदेश लिखें..."
+                        else -> "Write a message..."
+                    },
+                    attachImageLabel = when {
+                        bangla -> "ছবি সংযুক্ত করুন"
+                        hindi -> "फ़ोटो जोड़ें"
+                        else -> "Attach photo"
+                    },
+                    selectedImageLabel = chatLabel(language, "Selected image", "নির্বাচিত ছবি", "चुनी गई फ़ोटो"),
+                    removeImageLabel = chatLabel(language, "Remove image", "ছবি সরান", "फ़ोटो हटाएँ"),
+                    sendLabel = when { bangla -> "পাঠান"; hindi -> "भेजें"; else -> "Send" }
+                ),
+                onDraftChange = {
+                    draft = it
+                    onDraftChange(it)
+                },
+                onAttachImage = { imagePicker.launch("image/*") },
+                onRemoveImage = {
+                    File(selectedImagePath).takeIf { it.isFile }?.delete()
+                    selectedImagePath = ""
+                    onImageDraftChange("")
+                },
+                onSend = {
+                    if (canSend) {
+                        val text = draft.trim()
+                        val imagePath = selectedImagePath
+                        val parsedReminder = parseExplicitReminderRequest(
+                            text,
+                            System.currentTimeMillis(),
+                            store.userTimeZoneId()
                         )
-                        IconButton(
-                            enabled = canSend,
-                            onClick = {
-                            if (friend.profilePending) return@IconButton
-                            val text = draft.trim()
-                            val imagePath = selectedImagePath
-                            val parsedReminder = parseExplicitReminderRequest(
-                                text,
-                                System.currentTimeMillis(),
-                                store.userTimeZoneId()
-                            )
-                            if (messages.none { it.role == "user" }) {
-                                coroutineScope.launch {
-                                    AnonymousTelemetry.record(
-                                        store.anonymousTelemetryEnabled(),
-                                        AnonymousTelemetryEvent.FIRST_MESSAGE_TO_FRIEND
-                                    )
-                                }
+                        if (messages.none { it.role == "user" }) {
+                            coroutineScope.launch {
+                                AnonymousTelemetry.record(
+                                    store.anonymousTelemetryEnabled(),
+                                    AnonymousTelemetryEvent.FIRST_MESSAGE_TO_FRIEND
+                                )
                             }
-                            draft = ""
-                            selectedImagePath = ""
-                            onDraftChange("")
-                            onImageDraftChange("")
-                            error = null
-                            ConversationManager.send(friend, text, language, imagePath)
-                            if (parsedReminder != null) {
-                                reminderDraft = parsedReminder
-                                showReminderEditor = true
-                            }
-                        },
-                            modifier = Modifier.size(48.dp).clip(CircleShape).background(if (canSend) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_send),
-                                contentDescription = when { bangla -> "পাঠান"; hindi -> "भेजें"; else -> "Send" },
-                                tint = if (canSend) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp)
-                            )
+                        }
+                        draft = ""
+                        selectedImagePath = ""
+                        onDraftChange("")
+                        onImageDraftChange("")
+                        error = null
+                        ConversationManager.send(friend, text, language, imagePath)
+                        if (parsedReminder != null) {
+                            reminderDraft = parsedReminder
+                            showReminderEditor = true
                         }
                     }
                 }
-            }
+            )
         }
     }
     if (showFriendInfo) FriendInfoDialog(
@@ -1251,119 +1226,84 @@ private fun MessageBubble(
 ) {
     val isUser = message.role == "user"
     val context = LocalContext.current
-    var menuOpen by remember { mutableStateOf(false) }
     val timeText = remember(message.timestampMillis, language) {
         Instant.ofEpochMilli(message.timestampMillis).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("h:mm a", chatLocale(language)))
     }
-    Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = if (isUser) Alignment.End else Alignment.Start) {
-        androidx.compose.foundation.layout.Box {
-            Surface(
-                color = if (isUser) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                contentColor = if (isUser) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                shape = RoundedCornerShape(
-                    topStart = 20.dp, topEnd = 20.dp,
-                    bottomStart = if (isUser) 20.dp else 6.dp,
-                    bottomEnd = if (isUser) 6.dp else 20.dp
-                ),
-                modifier = Modifier
-                    .widthIn(max = 320.dp)
-                    .combinedClickable(onClick = {}, onLongClick = { menuOpen = true })
-            ) {
-                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    val speakerLabel = when {
-                        isUser -> chatLabel(language, "You", "আপনি", "आप")
-                        message.category == ERROR_MESSAGE_CATEGORY -> chatLabel(language, "Reply issue", "উত্তরের সমস্যা", "जवाब में समस्या")
-                        !friendName.isNullOrBlank() -> friendName
-                        else -> null
-                    }
-                    speakerLabel?.let {
-                        Text(
-                            it,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (isUser) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    val reasonLabel = if (isUser) null else when (message.category) {
-                        "morning_greeting" -> chatLabel(language, "Friend started the conversation", "বন্ধু কথোপকথন শুরু করেছে", "दोस्त ने बातचीत शुरू की")
-                        "follow_up" -> chatLabel(language, "Friend checked in", "বন্ধু খোঁজ নিয়েছে", "दोस्त ने हालचाल पूछा")
-                        "busy_reply" -> chatLabel(language, "Scheduled reply", "সময় অনুযায়ী উত্তর", "तय समय पर जवाब")
-                        "reminder" -> chatLabel(language, "Your reminder", "আপনার অনুস্মারক", "आपका रिमाइंडर")
-                        else -> null
-                    }
-                    if (reasonLabel != null) {
-                        Text(reasonLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    val image = remember(message.imagePath) {
-                        message.imagePath.takeIf { it.isNotBlank() && File(it).isFile }
-                            ?.let(BitmapFactory::decodeFile)?.asImageBitmap()
-                    }
-                    if (image != null) Image(
-                        image,
-                        contentDescription = chatLabel(language, "Attached image", "সংযুক্ত ছবি", "संलग्न फ़ोटो"),
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-                    )
-                    Text(message.content, style = MaterialTheme.typography.bodyLarge)
-                    if (!isUser && message.category == ERROR_MESSAGE_CATEGORY && onRegenerate != null) {
-                        TextButton(onClick = onRegenerate) {
-                            Text(chatLabel(language, "Try again", "আবার চেষ্টা করুন", "फिर कोशिश करें"))
-                        }
-                    }
-                }
-            }
-            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                DropdownMenuItem(text = { Text(LocalizedText.COPY.resolve(language)) }, onClick = {
-                    menuOpen = false
-                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("message", message.content))
-                })
-                if (isUser && onRemember != null) {
-                    DropdownMenuItem(
-                        text = {
-                            Text(when (language) {
-                                AppLanguage.BANGLA -> "এই কথা মনে রাখুন"
-                                AppLanguage.HINDI -> "इसे याद रखें"
-                                AppLanguage.ENGLISH -> "Remember this"
-                            })
-                        },
-                        onClick = { menuOpen = false; onRemember() }
-                    )
-                }
-                if (onSaveMoment != null) {
-                    DropdownMenuItem(
-                        text = { Text(chatLabel(language, "Save as a shared moment", "একসঙ্গে কাটানো মুহূর্ত হিসেবে রাখুন", "साझा याद के रूप में सेव करें")) },
-                        onClick = { menuOpen = false; onSaveMoment() }
-                    )
-                }
-                if (!isUser && message.category != ERROR_MESSAGE_CATEGORY && onRegenerate != null) {
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                if (message.category == ERROR_MESSAGE_CATEGORY) when (language) {
-                                    AppLanguage.BANGLA -> "আবার চেষ্টা করুন"
-                                    AppLanguage.HINDI -> "फिर कोशिश करें"
-                                    AppLanguage.ENGLISH -> "Try again"
-                                } else LocalizedText.REPLY_DIFFERENTLY.resolve(language)
-                            )
-                        },
-                        onClick = { menuOpen = false; onRegenerate() }
-                    )
-                }
-                if (onSnooze != null) {
-                    DropdownMenuItem(
-                        text = { Text(chatLabel(language, "Snooze 24 hours", "২৪ ঘণ্টা বিরতি", "24 घंटे स्थगित")) },
-                        onClick = { menuOpen = false; onSnooze() }
-                    )
-                }
-                if (onPause != null) {
-                    DropdownMenuItem(
-                        text = { Text(chatLabel(language, "Pause this friend's check-ins", "এই বন্ধুর খোঁজ নেওয়া বন্ধ", "इस दोस्त के हालचाल रोकें")) },
-                        onClick = { menuOpen = false; onPause() }
-                    )
-                }
-            }
-        }
-        Text(timeText, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+    val speakerLabel = when {
+        isUser -> chatLabel(language, "You", "আপনি", "आप")
+        message.category == ERROR_MESSAGE_CATEGORY -> chatLabel(language, "Reply issue", "উত্তরের সমস্যা", "जवाब में समस्या")
+        !friendName.isNullOrBlank() -> friendName
+        else -> null
     }
+    val reasonLabel = if (isUser) null else when (message.category) {
+        "morning_greeting" -> chatLabel(language, "Friend started the conversation", "বন্ধু কথোপকথন শুরু করেছে", "दोस्त ने बातचीत शुरू की")
+        "follow_up" -> chatLabel(language, "Friend checked in", "বন্ধু খোঁজ নিয়েছে", "दोस्त ने हालचাল पूछा")
+        "busy_reply" -> chatLabel(language, "Scheduled reply", "সময় অনুযায়ী উত্তর", "तय समय पर जवाब")
+        "reminder" -> chatLabel(language, "Your reminder", "আপনার অনুস্মারক", "आपका रिमाइंडर")
+        else -> null
+    }
+    val image = remember(message.imagePath) {
+        message.imagePath.takeIf { it.isNotBlank() && File(it).isFile }
+            ?.let(BitmapFactory::decodeFile)?.asImageBitmap()
+    }
+    val actions = buildList {
+        add(
+            MessageActionPresentation(LocalizedText.COPY.resolve(language)) {
+                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("message", message.content))
+            }
+        )
+        if (isUser && onRemember != null) {
+            add(
+                MessageActionPresentation(
+                    when (language) {
+                        AppLanguage.BANGLA -> "এই কথা মনে রাখুন"
+                        AppLanguage.HINDI -> "इसे याद रखें"
+                        AppLanguage.ENGLISH -> "Remember this"
+                    },
+                    onRemember
+                )
+            )
+        }
+        if (onSaveMoment != null) {
+            add(
+                MessageActionPresentation(
+                    chatLabel(language, "Save as a shared moment", "একসঙ্গে কাটানো মুহূর্ত হিসেবে রাখুন", "साझा याद के रूप में सेव करें"),
+                    onSaveMoment
+                )
+            )
+        }
+        if (!isUser && message.category != ERROR_MESSAGE_CATEGORY && onRegenerate != null) {
+            add(MessageActionPresentation(LocalizedText.REPLY_DIFFERENTLY.resolve(language), onRegenerate))
+        }
+        if (onSnooze != null) {
+            add(MessageActionPresentation(chatLabel(language, "Snooze 24 hours", "২৪ ঘণ্টা বিরতি", "24 घंटे स्थगित"), onSnooze))
+        }
+        if (onPause != null) {
+            add(
+                MessageActionPresentation(
+                    chatLabel(language, "Pause this friend's check-ins", "এই বন্ধুর খোঁজ নেওয়া বন্ধ", "इस दोस्त के हालचाल रोकें"),
+                    onPause
+                )
+            )
+        }
+    }
+    MessageBubbleView(
+        presentation = MessageBubblePresentation(
+            isOutgoing = isUser,
+            senderLabel = speakerLabel,
+            contextLabel = reasonLabel,
+            content = message.content,
+            time = timeText,
+            image = image,
+            imageDescription = chatLabel(language, "Attached image", "সংযুক্ত ছবি", "संलग्न फ़ोटो"),
+            inlineActionLabel = if (!isUser && message.category == ERROR_MESSAGE_CATEGORY && onRegenerate != null) {
+                chatLabel(language, "Try again", "আবার চেষ্টা করুন", "फिर कोशिश करें")
+            } else null
+        ),
+        actions = actions,
+        onInlineAction = onRegenerate
+    )
 }
 
 private fun exportChat(context: Context, friend: Friend, messages: List<ChatMessage>) {

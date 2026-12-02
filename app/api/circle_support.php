@@ -45,5 +45,16 @@ function dost_circle_profile_allows_lookup($profile)
     $cohort = isset($profile['ageCohort']) && is_string($profile['ageCohort'])
         ? $profile['ageCohort']
         : '';
-    return in_array($cohort, array('teen', 'adult'), true);
+    return in_array($cohort, array('unverified', 'teen', 'adult'), true);
+}
+
+function dost_circle_profile_cohort($profile)
+{
+    if (!is_array($profile) || !isset($profile['uid']) || !is_string($profile['uid'])) {
+        return '';
+    }
+    $cohort = isset($profile['ageCohort']) && is_string($profile['ageCohort'])
+        ? $profile['ageCohort']
+        : '';
+    return in_array($cohort, array('unverified', 'teen', 'adult'), true) ? $cohort : '';
 }

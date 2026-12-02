@@ -48,7 +48,7 @@ The profile owner's contact preference determines whether selecting a profile op
 - Real-person chats and call signaling are stored in Firebase and can be read by the participants and project administrators. Chat messages are not end-to-end encrypted. WebRTC encrypts call media in transit; Dost does not record it. The app does not currently provide in-app deletion of chat messages.
 - The People service requires adult eligibility and may not be available in every build until its supporting services are configured.
 - An optional passphrase-encrypted backup can move local AI-chat data to another device. Keep the passphrase safe; it cannot be recovered.
-- Dost is for adults 18 and older. App access requires adult age eligibility; People discovery additionally depends on its supporting services and operational release gates.
+- Dost is intended for people 13 and older; general app access does not require age verification. Public People discovery and other adult-only features require server-verified 18+ eligibility when used.
 - Some features require sign-in and an internet connection. FCM is used for incoming-call alerts and can also deliver optional People message alerts where the service is configured. Sender-facing read receipts are not available.
 
 For details about data handling, read the [Dost privacy policy](./app/api/privacy-policy.txt). Feature availability can vary by app build and service configuration.

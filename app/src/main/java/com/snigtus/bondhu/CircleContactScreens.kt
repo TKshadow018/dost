@@ -74,7 +74,7 @@ internal fun CircleContactsPanel(
     var handleDraft by rememberSaveable(uid) { mutableStateOf(store.circleHandle()) }
     var lookupDraft by rememberSaveable(uid) { mutableStateOf("") }
     var inviteLink by remember { mutableStateOf("") }
-    var lookupEnabled by remember { mutableStateOf(ageCohort != "teen") }
+    var lookupEnabled by remember(uid, ageCohort) { mutableStateOf(ageCohort == "adult") }
     var busy by remember { mutableStateOf(false) }
     val qr = remember(inviteLink) {
         if (inviteLink.isBlank()) null else circleQrBitmap(inviteLink)
@@ -99,7 +99,7 @@ internal fun CircleContactsPanel(
             } else {
                 busy = true
                 try {
-                    repository.redeemCircleInvite(uid, token, "qr")
+                    repository.redeemCircleInvite(uid, token, ageCohort, "qr")
                     notice = socialLabel(language, "Contact added.", "পরিচিতি যোগ হয়েছে।", "संपर्क जोड़ दिया गया।")
                 } catch (error: Exception) {
                     notice = peopleFailureMessage(error, language, socialLabel(language, "Could not add that contact.", "পরিচিতি যোগ করা যায়নি।", "संपर्क नहीं जोड़ा जा सका।"))
@@ -130,7 +130,7 @@ internal fun CircleContactsPanel(
         val token = pendingInviteToken ?: return@LaunchedEffect
         busy = true
         try {
-            repository.redeemCircleInvite(uid, token, "invite")
+            repository.redeemCircleInvite(uid, token, ageCohort, "invite")
             notice = socialLabel(language, "Contact added from your invite link.", "আমন্ত্রণ লিংক থেকে পরিচিতি যোগ হয়েছে।", "आमंत्रण लिंक से संपर्क जोड़ दिया गया।")
         } catch (error: Exception) {
             notice = peopleFailureMessage(error, language, socialLabel(language, "This invite link could not be used.", "এই আমন্ত্রণ লিংক ব্যবহার করা যায়নি।", "यह आमंत्रण लिंक इस्तेमाल नहीं हो सका।"))
@@ -157,23 +157,26 @@ internal fun CircleContactsPanel(
             label = { Text("@handle") },
             enabled = !busy
         )
-        if (ageCohort == "teen" || lookupEnabled || true) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Switch(
-                    checked = lookupEnabled,
-                    onCheckedChange = { enabled ->
-                        scope.launch {
-                            try {
-                                repository.updateCirclePrivacyProfile(uid, ageCohort, enabled, "contacts", "contacts")
-                                lookupEnabled = enabled
-                            } catch (error: Exception) {
-                                notice = peopleFailureMessage(error, language, socialLabel(language, "Could not update handle lookup.", "হ্যান্ডেল খোঁজা আপডেট করা যায়নি।", "हैंडल खोज अपडेट नहीं हो सकी।"))
-                            }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Switch(
+                checked = lookupEnabled,
+                onCheckedChange = { enabled ->
+                    scope.launch {
+                        try {
+                            repository.updateCirclePrivacyProfile(uid, ageCohort, enabled, "contacts", "contacts")
+                            lookupEnabled = enabled
+                        } catch (error: Exception) {
+                            notice = peopleFailureMessage(error, language, socialLabel(language, "Could not update handle lookup.", "হ্যান্ডেল খোঁজা আপডেট করা যায়নি।", "हैंडल खोज अपडेट नहीं हो सकी।"))
                         }
                     }
-                )
-                Text(socialLabel(language, "Allow people to find me by @handle. This is off by default for teens.", "অন্যরা @হ্যান্ডেল দিয়ে আমাকে খুঁজতে পারবে। কিশোরদের জন্য এটি ডিফল্টভাবে বন্ধ।", "लोग मुझे @हैंडल से ढूंढ सकते हैं। किशोरों के लिए यह डिफ़ॉल्ट रूप से बंद है।"))
-            }
+                }
+            )
+            Text(socialLabel(
+                language,
+                "Allow people to find me by @handle. Off by default for unverified users and teens.",
+                "অন্যরা @হ্যান্ডেল দিয়ে আমাকে খুঁজতে পারবে। যাচাই না হওয়া ব্যবহারকারী ও কিশোরদের জন্য ডিফল্টভাবে বন্ধ।",
+                "लोग मुझे @हैंडल से ढूंढ सकते हैं। बिना सत्यापन वाले उपयोगकर्ताओं और किशोरों के लिए डिफ़ॉल्ट रूप से बंद।"
+            ))
         }
         Button(
             onClick = {
@@ -209,7 +212,7 @@ internal fun CircleContactsPanel(
                         if (peer == uid) {
                             notice = socialLabel(language, "That's your own handle.", "এটি আপনার নিজের হ্যান্ডেল।", "यह आपका अपना हैंडल है।")
                         } else {
-                            repository.sendCircleHandleRequest(uid, peer)
+                            repository.sendCircleHandleRequest(uid, peer, ageCohort)
                             notice = socialLabel(language, "Request sent. They need to accept before you can chat.", "অনুরোধ পাঠানো হয়েছে। চ্যাট করতে তাদের সম্মতি লাগবে।", "अनुरोध भेजा गया। चैट से पहले उन्हें स्वीकार करना होगा।")
                         }
                     } catch (error: Exception) {
@@ -227,7 +230,7 @@ internal fun CircleContactsPanel(
                 scope.launch {
                     busy = true
                     try {
-                        val token = repository.createCircleInviteLink(uid)
+                        val token = repository.createCircleInviteLink(uid, ageCohort)
                         inviteLink = circleInviteWebUrl(token)
                     } catch (error: Exception) {
                         notice = peopleFailureMessage(error, language, socialLabel(language, "Could not create an invite link.", "আমন্ত্রণ লিংক তৈরি করা যায়নি।", "आमंत्रण लिंक नहीं बन सका।"))
@@ -272,7 +275,7 @@ internal fun CircleContactsPanel(
                     scope.launch {
                         busy = true
                         try {
-                            repository.redeemCircleInvite(uid, token, "invite")
+                            repository.redeemCircleInvite(uid, token, ageCohort, "invite")
                             pasteToken = ""
                             notice = socialLabel(language, "Contact added.", "পরিচিতি যোগ হয়েছে।", "संपर्क जोड़ दिया गया।")
                         } catch (error: Exception) {
@@ -295,7 +298,7 @@ internal fun CircleContactsPanel(
                     Button(onClick = {
                         scope.launch {
                             try {
-                                repository.acceptCircleHandleRequest(uid, request.uid)
+                                repository.acceptCircleHandleRequest(uid, request.uid, ageCohort)
                             } catch (error: Exception) {
                                 notice = peopleFailureMessage(error, language, socialLabel(language, "Could not accept that request.", "অনুরোধ গ্রহণ করা যায়নি।", "अनुरोध स्वीकार नहीं हो सका।"))
                             }
