@@ -11,7 +11,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -43,6 +42,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.edit
+import androidx.core.net.toUri
 import androidx.work.WorkManager
 import com.snigtus.dost.ui.theme.DostTheme
 import kotlinx.coroutines.CancellationException
@@ -53,6 +54,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 class MainActivity : ComponentActivity() {
     private val openFriendRequests = MutableStateFlow<OpenFriendRequest?>(null)
@@ -198,13 +201,6 @@ fun DostApp(
     LaunchedEffect(exploreEnabled) {
         if (!exploreEnabled && selectedMainTab == MainTab.DISCOVER) selectedMainTab = MainTab.CHATS
     }
-    val today = java.time.LocalDate.now()
-    val currentAccountAge = birthMonthYearAge(
-        store.birthMonth(),
-        store.birthYear(),
-        today.monthValue,
-        today.year
-    ) ?: store.userAge().toIntOrNull() ?: age.toIntOrNull() ?: 0
     val canUseExplorePlus = exploreEnabled && BuildConfig.DOST_PREMIUM_ENABLED
     val canUsePeopleDiscovery = exploreEnabled && BuildConfig.DOST_PEOPLE_ENABLED
     var homeInboxFilter by remember { mutableStateOf(HomeInboxFilter.PEOPLE) }
@@ -315,7 +311,7 @@ fun DostApp(
             if (entitlement.isActive && !entitlement.isLifetime) {
                 val expiry = entitlement.expiresAtEpochSeconds ?: return@LaunchedEffect
                 val remainingMillis = expiry * 1000 - System.currentTimeMillis()
-                if (remainingMillis > 0) delay(remainingMillis)
+                if (remainingMillis > 0) delay(remainingMillis.milliseconds)
                 isPremium = BuildConfig.DOST_PREMIUM_ENABLED
                     && authRepository.hasPremiumEntitlement(forceRefresh = true)
             }
@@ -516,7 +512,7 @@ fun DostApp(
 
     LaunchedEffect(recentlyAddedSystemFriend?.id) {
         val friendId = recentlyAddedSystemFriend?.id ?: return@LaunchedEffect
-        delay(15_000)
+        delay(15.seconds)
         if (recentlyAddedSystemFriend?.id == friendId) recentlyAddedSystemFriend = null
     }
 
@@ -926,10 +922,10 @@ fun DostApp(
     }
 
     val overlayPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context)) {
+        if (Settings.canDrawOverlays(context)) {
             val serviceIntent = Intent(context, FloatingChatService::class.java)
                 .putExtra(FloatingChatService.EXTRA_FRIEND_ID, bubbleFriendId)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(serviceIntent) else context.startService(serviceIntent)
+            context.startForegroundService(serviceIntent)
             if (closeAfterOverlayPermission) minimizeApp()
         }
         closeAfterOverlayPermission = false
@@ -965,13 +961,13 @@ fun DostApp(
     }
     fun requestFloatingChat(friendId: String? = null, closeApp: Boolean = false) {
         bubbleFriendId = friendId ?: selectedFriend?.id ?: friends.firstOrNull()?.id
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(context)) {
+        if (!Settings.canDrawOverlays(context)) {
             closeAfterOverlayPermission = closeApp
-            overlayPermissionLauncher.launch(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")))
+            overlayPermissionLauncher.launch(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, "package:${context.packageName}".toUri()))
         } else {
             val serviceIntent = Intent(context, FloatingChatService::class.java)
                 .putExtra(FloatingChatService.EXTRA_FRIEND_ID, bubbleFriendId)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(serviceIntent) else context.startService(serviceIntent)
+            context.startForegroundService(serviceIntent)
             if (closeApp) minimizeApp()
         }
     }
@@ -1113,9 +1109,9 @@ fun DostApp(
         scope.launch {
             try {
                 systemFriendCatalog = systemFriendClient.getCatalog(chatLanguage)
-            } catch (error: java.io.IOException) {
+            } catch (_: java.io.IOException) {
                 systemFriendCatalogError = LocalizedText.LOAD_FRIENDS_FAILED.resolve(language)
-            } catch (error: org.json.JSONException) {
+            } catch (_: org.json.JSONException) {
                 systemFriendCatalogError = LocalizedText.INVALID_FRIEND_CATALOG.resolve(language)
             } finally {
                 systemFriendCatalogLoading = false
@@ -1143,9 +1139,9 @@ fun DostApp(
                     homeInboxSearchQuery = ""
                     screen = AppScreen.HOME
                 }
-            } catch (error: java.io.IOException) {
+            } catch (_: java.io.IOException) {
                 systemFriendAddError = LocalizedText.ADD_SYSTEM_FRIEND_FAILED.resolve(language)
-            } catch (error: org.json.JSONException) {
+            } catch (_: org.json.JSONException) {
                 systemFriendAddError = LocalizedText.INVALID_SYSTEM_FRIEND.resolve(language)
             } finally {
                 addingSystemFriendId = null
@@ -1559,14 +1555,10 @@ fun DostApp(
                 }
             },
             onOpenNotificationSettings = {
-                val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                        .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
-                } else {
-                    Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
-                        .setData(android.net.Uri.parse("package:${context.packageName}"))
-                }
-                context.startActivity(intent)
+                context.startActivity(
+                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                )
             },
             onProactiveCadenceChange = {
                 store.setProactiveCadenceMinutes(it)
@@ -1638,7 +1630,7 @@ fun DostApp(
                 context.startActivity(
                     Intent(
                         Intent.ACTION_VIEW,
-                        Uri.parse("https://bisque-bear-900175.hostingersite.com/api/privacy-policy.txt")
+                        "https://bisque-bear-900175.hostingersite.com/api/privacy-policy.txt".toUri()
                     )
                 )
             }
@@ -1914,9 +1906,9 @@ fun DostApp(
             text = { Text(disclosure.text) },
             confirmButton = {
                 TextButton(onClick = {
-                    disclosurePreferences.edit()
-                        .putBoolean(modeDisclosurePreferenceKey(activeFirebaseUid, disclosure.mode), true)
-                        .apply()
+                    disclosurePreferences.edit {
+                        putBoolean(modeDisclosurePreferenceKey(activeFirebaseUid, disclosure.mode), true)
+                    }
                     val action = pendingModeAction
                     pendingModeDisclosure = null
                     pendingModeAction = null
@@ -2192,7 +2184,7 @@ private fun readLocalBackup(context: Context, uri: Uri): String {
             val count = reader.read(buffer)
             if (count < 0) break
             require(text.length + count <= MAX_LOCAL_BACKUP_CHARS) { "The backup file is too large to import." }
-            text.append(buffer, 0, count)
+            text.appendRange(buffer, 0, count)
         }
         text.toString()
     }
