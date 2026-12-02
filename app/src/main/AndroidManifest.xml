@@ -68,7 +68,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="floating chat overlay" />
+                android:value="User-started floating chat bubble: shows an AI chat head over other apps until the user drags it to close; the notification lets the user stop it at any time" />
         </service>
         <service
             android:name=".PeopleAudioCallService"

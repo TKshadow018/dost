@@ -106,7 +106,8 @@ class FirebaseAuthRepository(context: Context) {
         )
     }
 
-    suspend fun ensureAdultEligibility() {
+    /** Returns true when a new 18+ claim was issued, false when the current one is still valid. */
+    suspend fun ensureAdultEligibility(): Boolean {
         val user = requireAuth().currentUser
             ?: throw IllegalStateException("Sign in to Firebase before opening People.")
         val currentToken = user.getIdToken(false).awaitTask()
@@ -114,9 +115,9 @@ class FirebaseAuthRepository(context: Context) {
         val currentExpiry = (currentToken.claims[AGE_ELIGIBILITY_EXPIRY_CLAIM] as? Number)?.toLong() ?: 0L
         if (currentToken.claims[AGE_COHORT_CLAIM] == "adult"
             && currentToken.claims[AGE_ELIGIBILITY_CLAIM] == true
-            && currentExpiry > now + 60
+            && currentExpiry > now + ADULT_CLAIM_RENEWAL_MARGIN_SECONDS
         ) {
-            return
+            return false
         }
 
         val idToken = currentToken.token
@@ -132,6 +133,7 @@ class FirebaseAuthRepository(context: Context) {
         ) {
             throw IOException("Firebase did not return the verified age-eligibility claim.")
         }
+        return true
     }
 
     suspend fun createAccount(email: String, password: String): AuthAccount =
@@ -215,6 +217,7 @@ class FirebaseAuthRepository(context: Context) {
     private companion object {
         const val AGE_ELIGIBILITY_CLAIM = "dostAgeEligible"
         const val AGE_ELIGIBILITY_EXPIRY_CLAIM = "dostAgeEligibleUntil"
+        const val ADULT_CLAIM_RENEWAL_MARGIN_SECONDS = 10 * 60L
         const val AGE_COHORT_CLAIM = "dostAgeCohort"
     }
 }
@@ -224,7 +227,7 @@ fun authenticationAccountMismatchText(language: AppLanguage): String = when (lan
     AppLanguage.HINDI -> "इस डिवाइस का डेटा दूसरे खाते से जुड़ा है। उसी खाते से लॉग इन करें—आपकी चैट यहीं सुरक्षित है।"
     AppLanguage.ENGLISH -> "This device’s data belongs to another account. Sign in with that account; your local chats are still here."
 
-    AppLanguage.JAPANESE, AppLanguage.URDU -> "This device’s data belongs to another account. Sign in with that account; your local chats are still here."}
+    AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "This device’s data belongs to another account. Sign in with that account; your local chats are still here.")}
 
 fun authenticationErrorText(language: AppLanguage, error: Throwable): String {
     val code = (error as? FirebaseAuthException)?.errorCode.orEmpty()
@@ -278,7 +281,7 @@ fun authenticationErrorText(language: AppLanguage, error: Throwable): String {
         AppLanguage.HINDI -> hindi
         AppLanguage.ENGLISH -> english
 
-        AppLanguage.JAPANESE, AppLanguage.URDU -> english}
+        AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, english)}
 }
 
 private suspend fun <T> Task<T>.awaitTask(): T = suspendCancellableCoroutine { continuation ->

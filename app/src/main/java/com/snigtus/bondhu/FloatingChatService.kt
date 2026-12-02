@@ -65,6 +65,10 @@ class FloatingChatService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         if (!::store.isInitialized) return START_NOT_STICKY
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
             stopSelf(startId)
@@ -330,7 +334,7 @@ class FloatingChatService : Service() {
                 AppLanguage.HINDI -> "प्रोफ़ाइल अभी बन रही है"
                 AppLanguage.ENGLISH -> "Still creating their profile"
 
-                AppLanguage.JAPANESE, AppLanguage.URDU -> "Still creating their profile"}, Toast.LENGTH_SHORT).show()
+                AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Still creating their profile")}, Toast.LENGTH_SHORT).show()
             return
         }
         friend = current
@@ -409,10 +413,20 @@ class FloatingChatService : Service() {
             intent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
+        val stopAction = Notification.Action.Builder(
+            android.graphics.drawable.Icon.createWithResource(this, R.mipmap.ic_launcher),
+            LocalizedText.FLOATING_CHAT_STOP.resolve(store.language()),
+            PendingIntent.getService(
+                this,
+                NOTIFICATION_ID,
+                Intent(this, FloatingChatService::class.java).setAction(ACTION_STOP),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+        ).build()
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Notification.Builder(this, CHANNEL_ID).setContentTitle(LocalizedText.FLOATING_CHAT_TITLE.resolve(store.language())).setContentText(LocalizedText.CHAT_WITH_FRIEND.resolve(store.language(), friend.name)).setSmallIcon(R.mipmap.ic_launcher).setContentIntent(pending).setOngoing(true).build()
+            Notification.Builder(this, CHANNEL_ID).setContentTitle(LocalizedText.FLOATING_CHAT_TITLE.resolve(store.language())).setContentText(LocalizedText.CHAT_WITH_FRIEND.resolve(store.language(), friend.name)).setSmallIcon(R.mipmap.ic_launcher).setContentIntent(pending).addAction(stopAction).setOngoing(true).build()
         } else {
-            Notification.Builder(this).setContentTitle(LocalizedText.FLOATING_CHAT_TITLE.resolve(store.language())).setContentText(LocalizedText.CHAT_WITH_FRIEND.resolve(store.language(), friend.name)).setSmallIcon(R.mipmap.ic_launcher).setContentIntent(pending).setOngoing(true).build()
+            Notification.Builder(this).setContentTitle(LocalizedText.FLOATING_CHAT_TITLE.resolve(store.language())).setContentText(LocalizedText.CHAT_WITH_FRIEND.resolve(store.language(), friend.name)).setSmallIcon(R.mipmap.ic_launcher).setContentIntent(pending).addAction(stopAction).setOngoing(true).build()
         }
     }
 
@@ -486,6 +500,7 @@ class FloatingChatService : Service() {
 
     companion object {
         const val EXTRA_FRIEND_ID = "friend_id"
+        private const val ACTION_STOP = "com.snigtus.dost.action.STOP_FLOATING_CHAT"
         private const val CHANNEL_ID = "dost_floating_chat"
         private const val NOTIFICATION_ID = 92
     }

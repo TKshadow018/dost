@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.snigtus.dost",
+      "sha256_cert_fingerprints": [
+        "A6:16:4C:96:5F:83:C7:2A:2F:93:C5:D9:09:1D:E8:03:BE:7E:89:B7:57:A0:17:7C:4B:EB:69:33:CB:C8:65:C6"
+      ]
+    }
+  }
+]

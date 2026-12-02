@@ -23,11 +23,13 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -226,6 +228,10 @@ fun DostApp(
     var adultAgeMonth by rememberSaveable { mutableStateOf("") }
     var adultAgeYear by rememberSaveable { mutableStateOf("") }
     var adultAgeError by remember { mutableStateOf<String?>(null) }
+    // Play Age Signals gave no age range (not shared / not available). That is not a positive
+    // signal, so the user must explicitly self-attest before the self-declared 18+ check runs.
+    var adultAgeSignalUnknown by remember { mutableStateOf(false) }
+    var adultSelfAttested by remember { mutableStateOf(false) }
     var checkingAdultAge by remember { mutableStateOf(false) }
     var pendingAdultAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     var showCircleNotificationRationale by remember { mutableStateOf(false) }
@@ -355,6 +361,23 @@ fun DostApp(
         archivedConversationIds = store.archivedConversationIds()
     }
 
+    // The 18+ claim lasts 6 hours. While an adult-only screen is open, renew it shortly before it
+    // expires so open People/Cipher screens don't start failing with PERMISSION_DENIED mid-session.
+    val adultScreenOpen = !peopleCircleMode && screen in setOf(AppScreen.PEOPLE, AppScreen.PEOPLE_CHAT, AppScreen.CIPHER)
+    LaunchedEffect(activeFirebaseUid, circleCohort, adultScreenOpen) {
+        if (activeFirebaseUid.isBlank() || circleCohort != "adult" || !adultScreenOpen) return@LaunchedEffect
+        while (true) {
+            try {
+                if (authRepository.ensureAdultEligibility()) circleCohortRefreshKey++
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                // The screens' own PERMISSION_DENIED handling prompts the user if renewal keeps failing.
+            }
+            delay(5 * 60_000L)
+        }
+    }
+
     fun withAdultEligibility(action: () -> Unit) {
         if (checkingPeopleEligibility || checkingAdultAge || showAdultAgePrompt) return
         if (activeFirebaseUid.isBlank()) {
@@ -366,6 +389,8 @@ fun DostApp(
             adultAgeMonth = store.birthMonth()
             adultAgeYear = store.birthYear()
             adultAgeError = null
+            adultAgeSignalUnknown = false
+            adultSelfAttested = false
             showAdultAgePrompt = true
             return
         }
@@ -413,11 +438,25 @@ fun DostApp(
         scope.launch {
             checkingAdultAge = true
             try {
-                when (val ageAccess = PlayAgeSignalsEligibility().check(activity)) {
+                val ageAccess = try {
+                    PlayAgeSignalsEligibility().check(activity)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    PlayAgeAccess.Unknown
+                }
+                when (ageAccess) {
                     PlayAgeAccess.Underage -> throw IllegalStateException(
                         "Age signals do not confirm eligibility for this 18+ feature."
                     )
-                    PlayAgeAccess.Unknown -> Unit
+                    PlayAgeAccess.Unknown -> {
+                        // Unknown is treated as unverified: never as a pass on its own.
+                        if (!adultSelfAttested) {
+                            adultAgeSignalUnknown = true
+                            adultAgeError = LocalizedText.AGE_SIGNAL_UNKNOWN_ATTEST.resolve(language)
+                            return@launch
+                        }
+                    }
                     is PlayAgeAccess.SharedAgeRange -> {
                         if (ageSignalCohort(ageAccess.lower, ageAccess.upper) != DostAgeCohort.ADULT) {
                             throw IllegalStateException(
@@ -1668,9 +1707,14 @@ fun DostApp(
                     var accountDeleted = false
                     try {
                         val idToken = authRepository.currentIdToken()
-                        OpenRouterClient().deleteServerArchiveForAccountDeletion(store.installationId())
+                        // Delete the account on the server first. The installation archive is removed only
+                        // after the server confirms, so a failed or unavailable endpoint never leaves the
+                        // user with an account but without their conversation history.
                         AccountDeletionClient().deleteAccount(idToken)
                         accountDeleted = true
+                        runCatching {
+                            OpenRouterClient().deleteServerArchiveForAccountDeletion(store.installationId())
+                        }
                         store.deleteCurrentAccountData(accountId)
                         authRepository.signOut()
                         selectedFriend = null
@@ -1856,6 +1900,7 @@ fun DostApp(
                 uid = activeFirebaseUid,
                 group = group,
                 store = store,
+                readOnly = group.ageCohort != circleCohort,
                 onBack = { screen = circleGroupReturnScreen }
             )
         } ?: run { screen = AppScreen.PEOPLE } else {
@@ -2167,6 +2212,19 @@ fun DostApp(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    if (adultAgeSignalUnknown) {
+                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            Checkbox(
+                                checked = adultSelfAttested,
+                                onCheckedChange = {
+                                    adultSelfAttested = it
+                                    adultAgeError = null
+                                },
+                                enabled = !checkingAdultAge
+                            )
+                            Text(LocalizedText.AGE_SELF_ATTESTATION.resolve(language))
+                        }
+                    }
                     adultAgeError?.let {
                         Text(it, color = MaterialTheme.colorScheme.error)
                     }

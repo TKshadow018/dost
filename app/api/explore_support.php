@@ -73,7 +73,12 @@ function dost_explore_authorize($authorization, $config, $now)
         || preg_match('/\ABearer\s+(\S+)\z/i', trim($authorization), $matches) !== 1
         || strlen($matches[1]) > 8192
     ) {
-        return array('status' => 401, 'error' => 'Sign-in required');
+        // Older app builds (1.0.5 and earlier) may call without a Firebase ID token. Tell the user
+        // how to recover instead of a bare "Sign-in required".
+        return array(
+            'status' => 401,
+            'error' => 'Sign-in required. Update Dost from Google Play and sign in again to keep chatting.'
+        );
     }
     $projectId = dost_explore_setting('DOST_FIREBASE_PROJECT_ID', 'firebase_project_id', $config);
     $apiKey = dost_explore_setting('DOST_FIREBASE_WEB_API_KEY', 'firebase_web_api_key', $config);
