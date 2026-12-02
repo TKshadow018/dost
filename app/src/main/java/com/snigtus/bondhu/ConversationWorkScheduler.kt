@@ -397,7 +397,10 @@ internal class ConversationLogWorker(context: Context, parameters: WorkerParamet
         return try {
             if (OpenRouterClient(
                     requestAllowed = { store.exploreEnabled() },
-                    authTokenProvider = { FirebaseAuthRepository(applicationContext).currentIdToken() }
+                    authTokenProvider = {
+                        val authRepository = FirebaseAuthRepository(applicationContext)
+                        if (authRepository.currentAccount == null) null else authRepository.currentIdToken()
+                    }
                 )
                     .logConversationMessage(store.installationId(), store.userName(), friendId, friendName, message)
             ) {

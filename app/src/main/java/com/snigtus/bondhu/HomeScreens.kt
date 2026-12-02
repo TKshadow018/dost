@@ -1692,11 +1692,14 @@ internal fun SettingsScreen(
     onExportLocalData: () -> Unit,
     onImportLocalData: () -> Unit,
     onDeleteServerArchive: () -> Unit,
-    onOpenPrivacy: () -> Unit
+    onOpenPrivacy: () -> Unit,
+    onDeleteAccount: () -> Unit
 ) {
     var showAiSettings by remember { mutableStateOf(false) }
     var showExploreDisclosure by remember { mutableStateOf(false) }
     var confirmArchiveDelete by remember { mutableStateOf(false) }
+    var confirmAccountDelete by remember { mutableStateOf(false) }
+    var accountDeleteConfirmation by remember { mutableStateOf("") }
     var friendToDelete by remember { mutableStateOf<Friend?>(null) }
     val context = LocalContext.current
     val title = when (language) {
@@ -1782,6 +1785,22 @@ internal fun SettingsScreen(
                             AppLanguage.HINDI -> "साइन आउट"
                             AppLanguage.ENGLISH -> "Sign out"
                         })
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            accountDeleteConfirmation = ""
+                            confirmAccountDelete = true
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            when (language) {
+                                AppLanguage.BANGLA -> "অ্যাকাউন্ট মুছুন"
+                                AppLanguage.HINDI -> "खाता हटाएँ"
+                                AppLanguage.ENGLISH -> "Delete account"
+                            },
+                            color = MaterialTheme.colorScheme.error
+                        )
                     }
                 }
             }
@@ -2201,6 +2220,46 @@ internal fun SettingsScreen(
                 }
             },
             dismissButton = { TextButton(onClick = { confirmArchiveDelete = false }) { Text("Cancel") } }
+        )
+    }
+    if (confirmAccountDelete) {
+        AlertDialog(
+            onDismissRequest = {
+                confirmAccountDelete = false
+                accountDeleteConfirmation = ""
+            },
+            title = { Text("Delete account permanently?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "This permanently deletes your Firebase account, account-owned profiles, Circle contacts, device tokens, and account-linked Dost archives. Shared chat messages and copies held by OpenRouter or model providers may remain."
+                    )
+                    OutlinedTextField(
+                        value = accountDeleteConfirmation,
+                        onValueChange = { accountDeleteConfirmation = it },
+                        label = { Text("Type DELETE to confirm") },
+                        singleLine = true
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = accountDeleteConfirmation == "DELETE",
+                    onClick = {
+                        confirmAccountDelete = false
+                        accountDeleteConfirmation = ""
+                        onDeleteAccount()
+                    }
+                ) {
+                    Text("Delete account", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    confirmAccountDelete = false
+                    accountDeleteConfirmation = ""
+                }) { Text("Cancel") }
+            }
         )
     }
     friendToDelete?.let { friend ->

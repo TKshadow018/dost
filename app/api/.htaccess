@@ -8,6 +8,10 @@ Options -Indexes
     Require all denied
 </Files>
 
+<Files "default.php">
+    Require all denied
+</Files>
+
 <FilesMatch "^\.ht">
     Require all denied
 </FilesMatch>

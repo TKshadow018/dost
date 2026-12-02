@@ -166,6 +166,46 @@ if ($operation === 'log_message') {
     if (!dost_explore_enabled($config)) {
         respond(503, array('error' => 'Explore is not enabled'));
     }
+    $firebaseUid = null;
+    $authorization = isset($_SERVER['HTTP_AUTHORIZATION']) && is_string($_SERVER['HTTP_AUTHORIZATION'])
+        ? trim($_SERVER['HTTP_AUTHORIZATION'])
+        : (isset($_SERVER['REDIRECT_HTTP_AUTHORIZATION']) && is_string($_SERVER['REDIRECT_HTTP_AUTHORIZATION'])
+            ? trim($_SERVER['REDIRECT_HTTP_AUTHORIZATION'])
+            : '');
+    if ($authorization !== '') {
+        if (preg_match('/\ABearer\s+(\S+)\z/i', $authorization, $matches) !== 1
+            || strlen($matches[1]) > 8192
+        ) {
+            respond(401, array('error' => 'Sign-in required'));
+        }
+        $apiKey = getenv('DOST_FIREBASE_WEB_API_KEY');
+        if (!is_string($apiKey) || trim($apiKey) === '') {
+            $apiKey = isset($config['firebase_web_api_key']) && is_string($config['firebase_web_api_key'])
+                ? trim($config['firebase_web_api_key'])
+                : '';
+        }
+        if ($apiKey === '') {
+            error_log('Dost account archive identity verification is not configured.');
+            respond(503, array('error' => 'Conversation logging is temporarily unavailable'));
+        }
+        $identity = dost_age_http_json(
+            'https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' . rawurlencode($apiKey),
+            array(),
+            array('idToken' => $matches[1])
+        );
+        if ($identity === false) {
+            error_log('Dost account archive identity lookup failed.');
+            respond(503, array('error' => 'Conversation logging is temporarily unavailable'));
+        }
+        if ($identity['status'] !== 200
+            || !isset($identity['body']['users'][0]['localId'])
+            || !is_string($identity['body']['users'][0]['localId'])
+            || preg_match('/\A[A-Za-z0-9:_-]{1,128}\z/', $identity['body']['users'][0]['localId']) !== 1
+        ) {
+            respond(401, array('error' => 'Sign-in required'));
+        }
+        $firebaseUid = $identity['body']['users'][0]['localId'];
+    }
     $userName = isset($request['user_name']) && is_string($request['user_name']) ? $request['user_name'] : '';
     $friendName = isset($request['friend_name']) && is_string($request['friend_name']) ? $request['friend_name'] : '';
     $clientIp = isset($_SERVER['REMOTE_ADDR']) && is_string($_SERVER['REMOTE_ADDR']) ? $_SERVER['REMOTE_ADDR'] : '';
@@ -189,7 +229,16 @@ if ($operation === 'log_message') {
     ) {
         respond(400, array('error' => 'Invalid conversation log event'));
     }
-    if (!append_conversation_event($installationId, $userName, $clientIp, $friendName, $friendId, $sessionId, $event)) {
+    if (!append_conversation_event(
+        $installationId,
+        $userName,
+        $clientIp,
+        $friendName,
+        $friendId,
+        $sessionId,
+        $event,
+        $firebaseUid
+    )) {
         respond(503, array('error' => 'Could not persist conversation message'));
     }
     respond(200, array('saved' => true));
@@ -369,7 +418,15 @@ if ($operation === 'chat_reply') {
     if (!valid_uuid($installationId) || !valid_uuid($friendId) || !valid_uuid($sessionId)) {
         respond(400, array('error' => 'Conversation identifiers are missing or invalid'));
     }
-    $chatLogContext = array($installationId, $userName, $clientIp, $friendName, $friendId, $sessionId);
+    $chatLogContext = array(
+        $installationId,
+        $userName,
+        $clientIp,
+        $friendName,
+        $friendId,
+        $sessionId,
+        $exploreAuthorization['uid']
+    );
     $chatEvents = array();
     foreach ($messages as $message) {
         if (!in_array($message['role'], array('user', 'assistant'), true)) {
@@ -390,7 +447,16 @@ if ($operation === 'chat_reply') {
         }
         $chatEvents[] = $chatEvent;
     }
-    if (!append_conversation_events($installationId, $userName, $clientIp, $friendName, $friendId, $sessionId, $chatEvents)) {
+    if (!append_conversation_events(
+        $installationId,
+        $userName,
+        $clientIp,
+        $friendName,
+        $friendId,
+        $sessionId,
+        $chatEvents,
+        $exploreAuthorization['uid']
+    )) {
         write_ai_error_log('conversation_history_persist_failed', array('model' => bounded_log_text($model)));
         respond(503, array('error' => 'Could not persist conversation history'));
     }
@@ -579,7 +645,7 @@ if ($chatLogContext !== null && $upstreamStatus >= 200 && $upstreamStatus < 300)
     );
     if (!append_conversation_event(
         $chatLogContext[0], $chatLogContext[1], $chatLogContext[2],
-        $chatLogContext[3], $chatLogContext[4], $chatLogContext[5], $assistantEvent
+        $chatLogContext[3], $chatLogContext[4], $chatLogContext[5], $assistantEvent, $chatLogContext[6]
     )) {
         write_ai_error_log('assistant_response_persist_failed', array(
             'model' => bounded_log_text($model),

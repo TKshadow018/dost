@@ -1,12 +1,22 @@
 # Dost AI API (Hostinger)
 
-Upload `ai.php`, `app_credential.php`, `age_cohort.php`, `age_eligibility.php`, `age_eligibility_support.php`, `archive_store.php`, `delete_archive.php`, `romance_safety.php`, `telemetry_store.php`, and `.htaccess` to `public_html/api/` on `bisque-bear-900175.hostingersite.com`. The PHP endpoints load helper files from the same directory; uploading an endpoint alone will fail. Keep the existing `default.php` image-upload endpoint; this API uses a separate URL:
+Upload `ai.php`, `app_credential.php`, `age_cohort.php`, `age_eligibility.php`, `age_eligibility_support.php`, `account_deletion_support.php`, `delete_account.php`, `account-deletion.html`, `archive_store.php`, `delete_archive.php`, `romance_safety.php`, `telemetry_store.php`, and `.htaccess` to `public_html/api/` on `bisque-bear-900175.hostingersite.com`. The PHP endpoints load helper files from the same directory; uploading an endpoint alone will fail. Do not deploy the removed `default.php` image-upload endpoint. Delete any deployed copy and clear its unused `/uploads/` content after confirming those files are no longer needed. Deploy `app/uploads/.htaccess` to `public_html/uploads/.htaccess` to deny access to any remaining legacy uploads. This API uses a separate URL:
 
 `https://bisque-bear-900175.hostingersite.com/api/ai.php`
 
 For optional anonymous usage analytics, also upload `telemetry.php` and `telemetry_store.php`. The app sends only allowlisted event names after the user enables **Share anonymous event counts** in Settings. The allowlist covers profile opens, memory actions, failed-send retries, first messages to friends, shared-ritual saves, proactive-message pauses/disable actions, and completed automatic friend replies. The endpoint stores daily aggregate counts for 90 days; it does not receive message content, profile fields, account data, an installation id, or a client-supplied timestamp. Normal HTTP infrastructure may still see the request IP address. Upload the updated `telemetry_store.php` and republish `privacy-policy.txt` together.
 
 The server needs PHP with the cURL extension and outbound HTTPS access.
+
+## Account deletion
+
+The in-app **Settings → Account → Delete account** action and the web deletion page at `https://bisque-bear-900175.hostingersite.com/api/account-deletion.html` call `delete_account.php`. The endpoint verifies a fresh Firebase sign-in token, deletes account-owned profile, Circle contact, invite, block, request, and device-token documents, removes account-indexed conversation archives, then deletes the Firebase Authentication user. The web page supports email/password sign-in and Google sign-in when the Google web client ID is configured.
+
+Configure `DOST_FIREBASE_PROJECT_ID`, `DOST_FIREBASE_WEB_API_KEY`, and `DOST_FIREBASE_SERVICE_ACCOUNT_PATH` (or their server-only `config.php` equivalents). Set `DOST_GOOGLE_WEB_CLIENT_ID` or `google_web_client_id` to the Google OAuth web client ID and add the Hostinger API host to Firebase Authentication's authorized domains. The service account needs `firebaseauth.users.get`, `firebaseauth.users.delete`, and Firestore `datastore.entities.list` and `datastore.entities.delete`; keep its key outside the web root and source control. Add the account-deletion page URL to the Play Console account-deletion declaration.
+
+Authenticated conversation logs associate their installation IDs with a hashed Firebase UID so deletion can find archives from multiple signed-in devices. The app also removes the current installation archive before deleting the account. Older archives created before UID indexing cannot be reliably associated with an account and may remain until their normal retention cleanup; they can still be removed from the original installation while it is available.
+
+Run `php.exe -l` on `delete_account.php`, `account_deletion_support.php`, `archive_store.php`, and `age_eligibility_support.php`, then run `php.exe test_account_deletion_archive.php` and `php.exe test_app_credential.php` before deploying these changes.
 
 ## Trusted age cohorts and People eligibility
 

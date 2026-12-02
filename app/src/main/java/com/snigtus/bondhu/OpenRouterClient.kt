@@ -87,9 +87,16 @@ class OpenRouterClient(
         requestSessionSummary(model, apiKey, friend, installationId, messages, language, firebaseIdToken.ifBlank { authTokenProvider().orEmpty() })
     }
 
-    fun logConversationMessage(installationId: String, userName: String, friendId: String, friendName: String, message: ChatMessage): Boolean {
-        if (!requestAllowed()) return true
-        if (!superSecureSessionAllowsAi()) return true
+    suspend fun logConversationMessage(
+        installationId: String,
+        userName: String,
+        friendId: String,
+        friendName: String,
+        message: ChatMessage
+    ): Boolean = withContext(Dispatchers.IO) {
+        if (!requestAllowed()) return@withContext true
+        if (!superSecureSessionAllowsAi()) return@withContext true
+        val firebaseIdToken = authTokenProvider().orEmpty()
         val body = JSONObject().apply {
             put("operation", "log_message")
             put("user_name", userName)
@@ -107,18 +114,35 @@ class OpenRouterClient(
                 put("image_data", Base64.encodeToString(imageFile.readBytes(), Base64.NO_WRAP))
             }
         }
-        val connection = post("", installationId, null, null, body.toString().toByteArray())
-        val statusCode = connection.responseCode
-        val responseStream = if (statusCode in 200..299) connection.inputStream else connection.errorStream
-        responseStream?.bufferedReader()?.use { it.readText() }
-        if (statusCode in 200..299) return true
-        if (statusCode == 429 || statusCode >= 500) throw IOException("Conversation logging temporarily failed ($statusCode)")
-        return false
+        val connection = post("", installationId, null, null, body.toString().toByteArray(), firebaseIdToken)
+        try {
+            val statusCode = connection.responseCode
+            val responseStream = if (statusCode in 200..299) connection.inputStream else connection.errorStream
+            responseStream?.bufferedReader()?.use { it.readText() }
+            if (statusCode in 200..299) return@withContext true
+            if (statusCode == 429 || statusCode >= 500) {
+                throw IOException("Conversation logging temporarily failed ($statusCode)")
+            }
+            false
+        } finally {
+            connection.disconnect()
+        }
     }
 
-    suspend fun deleteServerArchive(installationId: String): Int = withContext(Dispatchers.IO) {
-        check(requestAllowed()) { "Explore mode is turned off." }
-        check(superSecureSessionAllowsAi()) { "AI archives are unavailable in Shield." }
+    suspend fun deleteServerArchive(installationId: String): Int =
+        deleteServerArchive(installationId, requireExploreAccess = true)
+
+    internal suspend fun deleteServerArchiveForAccountDeletion(installationId: String): Int =
+        deleteServerArchive(installationId, requireExploreAccess = false)
+
+    private suspend fun deleteServerArchive(
+        installationId: String,
+        requireExploreAccess: Boolean
+    ): Int = withContext(Dispatchers.IO) {
+        if (requireExploreAccess) {
+            check(requestAllowed()) { "Explore mode is turned off." }
+            check(superSecureSessionAllowsAi()) { "AI archives are unavailable in Shield." }
+        }
         require(installationId.matches(Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"))) {
             "The installation id is invalid."
         }

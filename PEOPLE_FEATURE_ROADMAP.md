@@ -101,7 +101,7 @@ These are approved targets for implementation, not claims about features already
 
 - [ ] Add message replies/quotes and emoji reactions.
 - [ ] Add edit and delete-for-me behavior, then consider delete-for-everyone with visible tombstones and a defined time window.
-- [ ] Add image sharing through the existing Hostinger upload service in `app/api/default.php`. Use its multipart `image` and `folder` fields to create/use dedicated `people-profiles` and `people-chat` folders under `/uploads/`; return URLs using the endpoint's configured `baseUrl`, and store only the resulting media reference and metadata in Firestore.
+- [ ] Add image sharing through a new authenticated storage service. Do not reuse the removed `app/api/default.php` endpoint; enforce Firebase identity, ownership/conversation authorization, size/type/quota limits, and deletion for every upload.
 - [ ] Before production use, harden the upload path: verify the Firebase ID token server-side; authorize profile ownership or conversation membership; allow only the intended folder names; generate filenames on the server; verify actual image content; enforce image dimensions, file-size and per-account quotas; prevent path traversal and directory listing; and provide authorized retrieval and deletion.
 - [ ] Treat `baseUrl` URLs as public unless the serving endpoint checks authorization. Do not put private chat images at unrestricted public URLs; implement authenticated media delivery or explicitly approve and disclose the residual public-link risk before release.
 - [ ] Add upload progress, retry behavior, local image compression, and deletion of image files when the owning profile/message/account is deleted. Do not add Firebase Storage.
@@ -163,7 +163,7 @@ Keep the initial Firebase design, but evolve it with explicit ownership and rete
 - `peopleContactApprovals/{chatId}` — immutable recipient authorization created when a contact request is accepted; the rules require it to match the chat's ID and participants when a request-controlled chat is created.
 - `peopleBlocks/{uid}/blockedUsers/{otherUid}` — block state enforced for discovery, requests, messages, and media access.
 - `peopleReports/{reportId}` — restricted report intake with a moderator-only access path and retention policy.
-- Existing Hostinger upload service (`app/api/default.php`) — profile and chat images stored in dedicated `people-profiles` and `people-chat` folders under `/uploads/`, with returned URLs based on `baseUrl`; do not provision Firebase Storage. Upload and retrieval must enforce Firebase identity and ownership/conversation authorization, apply size/type/quota limits, and support deletion.
+- The legacy Hostinger upload service (`app/api/default.php`) has been removed because it was unauthenticated. Any future image service must enforce Firebase identity and ownership/conversation authorization, apply size/type/quota limits, and support deletion; do not deploy the removed script.
 - Cloud Functions or a trusted backend — age-cohort derivation/eligibility, notification dispatch, send throttles, report workflows, cleanup, and actions that must not rely on client honesty.
 - Firebase Cloud Messaging — notification delivery only; minimize sensitive content in payloads and honor per-user notification settings.
 

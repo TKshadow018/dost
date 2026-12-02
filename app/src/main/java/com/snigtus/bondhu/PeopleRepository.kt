@@ -1791,6 +1791,7 @@ internal class PeopleRepository(context: Context) {
             .set(mapOf(
                 "status" to "pending",
                 "source" to "handle",
+                "contactUid" to uid,
                 "createdAt" to FieldValue.serverTimestamp()
             )).await()
     }
@@ -1811,6 +1812,7 @@ internal class PeopleRepository(context: Context) {
             transaction.set(reciprocal, mapOf(
                 "status" to "accepted",
                 "source" to "handle",
+                "contactUid" to uid,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "acceptedAt" to FieldValue.serverTimestamp()
             ))
@@ -1836,20 +1838,22 @@ internal class PeopleRepository(context: Context) {
         check(expiresAt > System.currentTimeMillis()) { "This invite link has expired." }
         val database = database()
         val batch = database.batch()
-        val payload = mapOf(
+        val ownContactPayload = mapOf(
             "status" to "accepted",
             "source" to source,
+            "contactUid" to ownerUid,
             "inviteToken" to token,
             "createdAt" to FieldValue.serverTimestamp(),
             "acceptedAt" to FieldValue.serverTimestamp()
         )
+        val ownerContactPayload = ownContactPayload + ("contactUid" to uid)
         batch.set(
             database.collection(CIRCLE_CONTACTS).document(uid).collection(CONTACTS).document(ownerUid),
-            payload
+            ownContactPayload
         )
         batch.set(
             database.collection(CIRCLE_CONTACTS).document(ownerUid).collection(CONTACTS).document(uid),
-            payload
+            ownerContactPayload
         )
         batch.commit().await()
     }

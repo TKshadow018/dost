@@ -81,7 +81,7 @@ Play Console [Play Integrity API test responses](https://developer.android.com/g
 
 ### Upload runtime files
 
-Create or use `public_html/api/` on the configured HTTPS host. Synchronize the current runtime PHP endpoints and their helper files from `app/api/`, along with `.htaccess` and the `system_friends/` directory. The API has shared helpers, so uploading only an endpoint is insufficient. Keep the existing `default.php` endpoint if the site uses it.
+Create or use `public_html/api/` on the configured HTTPS host. Synchronize the current runtime PHP endpoints and their helper files from `app/api/`, along with `.htaccess` and the `system_friends/` directory. The API has shared helpers, so uploading only an endpoint is insufficient. Do not deploy the removed `default.php` upload endpoint; remove any live copy, deploy `app/uploads/.htaccess` to deny public access to legacy `/uploads/` files, then clear unused files only after confirming they are no longer needed.
 
 Do not upload `test_*.php` as public endpoints. Never put service-account JSON files, private archives, TURN secrets, or an unprotected `config.php` in the web root. The checked-in `.htaccess` must remain in place. If Hostinger cannot provide PHP environment variables, copy `config.example.php` to `config.php` on the server only; never commit or distribute that file.
 

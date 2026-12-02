@@ -1582,6 +1582,45 @@ fun DostApp(
                 store.saveAiModel(model)
             },
             onKnowledge = { knowledgeReturnScreen = AppScreen.SETTINGS; knowledgeFriendFilter = null; screen = AppScreen.KNOWLEDGE },
+            onDeleteAccount = {
+                scope.launch {
+                    val accountId = authRepository.currentAccount?.uid
+                    if (accountId.isNullOrBlank()) {
+                        settingsNotice = "Sign in again before deleting your account."
+                        return@launch
+                    }
+                    settingsNotice = "Deleting account…"
+                    var accountDeleted = false
+                    try {
+                        val idToken = authRepository.currentIdToken()
+                        OpenRouterClient().deleteServerArchiveForAccountDeletion(store.installationId())
+                        AccountDeletionClient().deleteAccount(idToken)
+                        accountDeleted = true
+                        store.deleteCurrentAccountData(accountId)
+                        authRepository.signOut()
+                        selectedFriend = null
+                        authMode = AuthMode.SIGN_IN
+                        authRequestState = AuthRequestState.Idle
+                        screen = AppScreen.AUTH
+                        restartForActiveProfile(context)
+                    } catch (error: Exception) {
+                        if (accountDeleted) {
+                            authRepository.signOut()
+                            store.markAuthenticationRequired()
+                            WorkManager.getInstance(context).cancelAllWork()
+                            NotificationManagerCompat.from(context).cancelAll()
+                            selectedFriend = null
+                            authMode = AuthMode.SIGN_IN
+                            authRequestState = AuthRequestState.Error(
+                                "Account deleted, but some local data could not be removed. Uninstall Dost to clear this device."
+                            )
+                            screen = AppScreen.AUTH
+                        } else {
+                            settingsNotice = "Account deletion failed: ${error.message?.take(160) ?: "please try again"}"
+                        }
+                    }
+                }
+            },
             onSignOut = {
                 authRepository.signOut()
                 store.markAuthenticationRequired()

@@ -824,6 +824,16 @@ test("a user can create a private profile but cannot read another private profil
   await assertFails(getDoc(doc(user("bob"), "publicProfiles/alice")));
 });
 
+test("profile owners can read a missing profile and fractional claim expiries remain valid", async () => {
+  const alice = user("alice", {
+    dostAgeEligibleUntil: Date.now() / 1000 + 3600.5,
+  });
+
+  await assertSucceeds(getDoc(doc(alice, "publicProfiles/alice")));
+  await seedProfile("alice");
+  await assertSucceeds(getDoc(doc(alice, "publicProfiles/alice")));
+});
+
 test("teen Circle privacy defaults keep handles, presence, and photos private", async () => {
   await seedCircleProfile("alice");
   const teen = user("teen", { dostAgeCohort: "teen" });
@@ -980,6 +990,83 @@ test("only chat participants can read a conversation", async () => {
   await assertSucceeds(getDoc(doc(user("alice"), "peopleChats/alice-bob")));
   await assertSucceeds(getDoc(doc(user("bob"), "peopleChats/alice-bob")));
   await assertFails(getDoc(doc(user("mallory"), "peopleChats/alice-bob")));
+});
+
+test("member list queries work while document reads retain block and cohort checks", async () => {
+  await seedChat();
+  await seedCircleProfile("alice");
+  await seedCircleProfile("bob");
+  await seedCircleProfile("u-alice", "unverified");
+  await seedCircleProfile("u-bob", "unverified");
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const firestore = context.firestore();
+    await setDoc(doc(firestore, "circleContacts/alice/contacts/bob"), {
+      status: "accepted",
+      source: "handle",
+    });
+    await setDoc(doc(firestore, "circleDirectChats/alice_bob"), {
+      members: ["alice", "bob"],
+      createdBy: "alice",
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      lastMessage: "hello",
+      lastMessageSenderUid: "alice",
+      lastMessageAt: new Date(),
+      lastMessageId: "m1",
+    });
+    await setDoc(doc(firestore, "circleGroups/verified-group"), circleGroup({
+      members: ["alice", "bob"],
+    }));
+    await setDoc(doc(firestore, "unverifiedCircleGroups/unverified-group"), circleGroup({
+      members: ["u-alice", "u-bob"],
+      admins: ["u-alice"],
+      creatorUid: "u-alice",
+    }));
+    await setDoc(doc(firestore, "peopleBlocks/alice/blockedUsers/bob"), {
+      createdAt: new Date(),
+    });
+    await setDoc(doc(firestore, "circleGroups/verified-group/blockedUsers/alice"), {
+      blockedUid: "alice",
+    });
+    await setDoc(doc(firestore, "unverifiedCircleGroups/unverified-group/blockedUsers/u-alice"), {
+      blockedUid: "u-alice",
+    });
+  });
+
+  const alice = user("alice");
+  const peopleChats = await assertSucceeds(getDocs(query(
+    collection(alice, "peopleChats"),
+    where("members", "array-contains", "alice"),
+  )));
+  assert.deepEqual(peopleChats.docs.map((entry) => entry.id), ["alice-bob"]);
+  await assertFails(getDoc(doc(alice, "peopleChats/alice-bob")));
+
+  const circleContacts = await assertSucceeds(getDocs(
+    collection(alice, "circleContacts/alice/contacts"),
+  ));
+  assert.deepEqual(circleContacts.docs.map((entry) => entry.id), ["bob"]);
+
+  const directChats = await assertSucceeds(getDocs(query(
+    collection(alice, "circleDirectChats"),
+    where("members", "array-contains", "alice"),
+  )));
+  assert.deepEqual(directChats.docs.map((entry) => entry.id), ["alice_bob"]);
+  await assertFails(getDoc(doc(alice, "circleDirectChats/alice_bob")));
+
+  const groups = await assertSucceeds(getDocs(query(
+    collection(alice, "circleGroups"),
+    where("members", "array-contains", "alice"),
+  )));
+  assert.deepEqual(groups.docs.map((entry) => entry.id), ["verified-group"]);
+  await assertFails(getDoc(doc(alice, "circleGroups/verified-group")));
+
+  const unverifiedAlice = unverifiedUser("u-alice");
+  const unverifiedGroups = await assertSucceeds(getDocs(query(
+    collection(unverifiedAlice, "unverifiedCircleGroups"),
+    where("members", "array-contains", "u-alice"),
+  )));
+  assert.deepEqual(unverifiedGroups.docs.map((entry) => entry.id), ["unverified-group"]);
+  await assertFails(getDoc(doc(unverifiedAlice, "unverifiedCircleGroups/unverified-group")));
 });
 
 test("audio and video calls are limited to adult chat participants and valid state changes", async () => {
@@ -1836,6 +1923,7 @@ test("unverified Circle contacts can chat within their cohort but not access pub
   await assertSucceeds(setDoc(doc(alice, "circleContacts/bob/contacts/alice"), {
     status: "pending",
     source: "handle",
+    contactUid: "alice",
     createdAt: serverTimestamp(),
   }));
   const accept = writeBatch(bob);
@@ -1846,6 +1934,7 @@ test("unverified Circle contacts can chat within their cohort but not access pub
   accept.set(doc(bob, "circleContacts/alice/contacts/bob"), {
     status: "accepted",
     source: "handle",
+    contactUid: "bob",
     createdAt: serverTimestamp(),
     acceptedAt: serverTimestamp(),
   });
@@ -2254,6 +2343,7 @@ test("QR and invite links create mutual accepted Circle contacts", async () => {
   add.set(doc(bob, "circleContacts/bob/contacts/alice"), {
     status: "accepted",
     source: "invite",
+    contactUid: "alice",
     inviteToken: token,
     createdAt: serverTimestamp(),
     acceptedAt: serverTimestamp(),
@@ -2261,6 +2351,7 @@ test("QR and invite links create mutual accepted Circle contacts", async () => {
   add.set(doc(bob, "circleContacts/alice/contacts/bob"), {
     status: "accepted",
     source: "invite",
+    contactUid: "bob",
     inviteToken: token,
     createdAt: serverTimestamp(),
     acceptedAt: serverTimestamp(),
@@ -2289,9 +2380,29 @@ test("handle contact requests require acceptance before a 1:1 Circle chat", asyn
   await seedCircleProfile("teen", "teen");
   const alice = user("alice");
   const bob = user("bob");
+  await assertFails(setDoc(doc(alice, "circleContacts/alice/contacts/bob"), {
+    status: "pending",
+    source: "handle",
+    contactUid: "bob",
+    createdAt: serverTimestamp(),
+  }));
+  await assertFails(setDoc(doc(alice, "circleContacts/bob/contacts/alice"), {
+    status: "pending",
+    source: "handle",
+    contactUid: "bob",
+    createdAt: serverTimestamp(),
+  }));
+  await assertFails(setDoc(doc(alice, "circleContacts/bob/contacts/alice"), {
+    status: "accepted",
+    source: "handle",
+    contactUid: "alice",
+    createdAt: serverTimestamp(),
+    acceptedAt: serverTimestamp(),
+  }));
   await assertSucceeds(setDoc(doc(alice, "circleContacts/bob/contacts/alice"), {
     status: "pending",
     source: "handle",
+    contactUid: "alice",
     createdAt: serverTimestamp(),
   }));
   await assertFails(setDoc(doc(alice, "circleDirectChats/alice_bob"), {
@@ -2312,6 +2423,7 @@ test("handle contact requests require acceptance before a 1:1 Circle chat", asyn
   accept.set(doc(bob, "circleContacts/alice/contacts/bob"), {
     status: "accepted",
     source: "handle",
+    contactUid: "bob",
     createdAt: serverTimestamp(),
     acceptedAt: serverTimestamp(),
   });

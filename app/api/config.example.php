@@ -13,6 +13,7 @@ return array(
     'app_credential_secret' => 'REPLACE_WITH_RANDOM_SECRET_AT_LEAST_16_CHARS',
     'firebase_project_id' => 'REPLACE_WITH_FIREBASE_PROJECT_ID',
     'firebase_web_api_key' => 'REPLACE_WITH_FIREBASE_WEB_API_KEY',
+    'google_web_client_id' => 'REPLACE_WITH_GOOGLE_WEB_CLIENT_ID',
     'firebase_service_account_path' => '/home/ACCOUNT/private/firebase-service-account.json',
     'premium_service_account_path' => '/home/ACCOUNT/private/firebase-service-account.json',
     'play_package_name' => 'com.snigtus.dost',

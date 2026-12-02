@@ -5,12 +5,17 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function activeTokenTimeClaim(claimName) {
+      let expiry = request.auth.token.get(claimName, 0);
+      return (expiry is int || expiry is float)
+        && expiry * 1000 > request.time.toMillis();
+    }
+
     function ageEligible() {
       return signedIn()
         && request.auth.token.dostAgeCohort == 'adult'
         && request.auth.token.dostAgeEligible == true
-        && request.auth.token.dostAgeEligibleUntil is int
-        && request.auth.token.dostAgeEligibleUntil * 1000 > request.time.toMillis();
+        && activeTokenTimeClaim('dostAgeEligibleUntil');
     }
 
     function profilePath(uid) {
@@ -110,8 +115,7 @@ service cloud.firestore {
     }
 
     function cipherCreatorEntitled() {
-      return request.auth.token.get('dostCipherUntil', 0) is int
-        && request.auth.token.get('dostCipherUntil', 0) * 1000 > request.time.toMillis();
+      return activeTokenTimeClaim('dostCipherUntil');
     }
 
     function cipherAgeEligible() {
@@ -714,13 +718,23 @@ service cloud.firestore {
     }
 
     match /publicProfiles/{uid} {
-      allow get, list: if ageEligible()
+      allow get: if (signedIn()
+          && request.auth.uid == uid
+          && (resource == null
+            || (ageEligible() && resource.data.ageCohort == 'adult')))
+        || (ageEligible()
+          && resource.data.ageCohort == 'adult'
+          && resource.data.isPublic == true
+          && hasProfile(request.auth.uid)
+          && profile(request.auth.uid).isPublic == true
+          && profile(request.auth.uid).ageCohort == 'adult');
+
+      allow list: if ageEligible()
         && resource.data.ageCohort == 'adult'
-        && (request.auth.uid == uid
-          || (resource.data.isPublic == true
-            && hasProfile(request.auth.uid)
-            && profile(request.auth.uid).isPublic == true
-            && profile(request.auth.uid).ageCohort == 'adult'));
+        && resource.data.isPublic == true
+        && hasProfile(request.auth.uid)
+        && profile(request.auth.uid).isPublic == true
+        && profile(request.auth.uid).ageCohort == 'adult';
 
       allow create: if ageEligible()
         && request.auth.uid == uid
@@ -816,12 +830,13 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/circleInviteLinks/$(token)).data.expiresAt > request.time;
     }
 
-    function validCircleContactShape(data) {
+    function validCircleContactShape(data, contactUid) {
       return data.keys().hasAll(['status', 'createdAt', 'source'])
-        && data.keys().hasOnly(['status', 'createdAt', 'source', 'acceptedAt', 'inviteToken'])
+        && data.keys().hasOnly(['status', 'createdAt', 'source', 'acceptedAt', 'inviteToken', 'contactUid'])
         && data.status in ['pending', 'accepted']
         && data.source in ['handle', 'invite', 'qr']
         && data.createdAt == request.time
+        && (!data.keys().hasAny(['contactUid']) || data.contactUid == contactUid)
         && (!data.keys().hasAny(['acceptedAt']) || data.acceptedAt == request.time)
         && (!data.keys().hasAny(['inviteToken'])
           || (data.inviteToken is string && data.inviteToken.matches('^[a-f0-9]{64}$')));
@@ -849,21 +864,18 @@ service cloud.firestore {
     }
 
     match /circleContacts/{ownerUid}/contacts/{contactUid} {
-      allow get, list: if circleEligible()
+      allow get: if circleEligible()
         && sameCircleCohort(ownerUid, contactUid)
         && (request.auth.uid == ownerUid || request.auth.uid == contactUid);
+      allow list: if circleEligible() && request.auth.uid == ownerUid;
       allow create: if circleEligible()
         && ownerUid != contactUid
         && sameCircleCohort(ownerUid, contactUid)
         && !exists(blockPath(ownerUid, contactUid))
         && !exists(blockPath(contactUid, ownerUid))
-        && validCircleContactShape(request.resource.data)
+        && validCircleContactShape(request.resource.data, contactUid)
         && (
-          (request.auth.uid == ownerUid
-            && request.resource.data.status == 'pending'
-            && request.resource.data.source == 'handle'
-            && !request.resource.data.keys().hasAny(['inviteToken', 'acceptedAt']))
-          || (request.auth.uid == contactUid
+          (request.auth.uid == contactUid
             && request.resource.data.status == 'pending'
             && request.resource.data.source == 'handle'
             && !request.resource.data.keys().hasAny(['inviteToken', 'acceptedAt']))
@@ -893,8 +905,10 @@ service cloud.firestore {
         && request.auth.uid == ownerUid
         && resource.data.status == 'pending'
         && resource.data.source == 'handle'
+        && resource.data.get('contactUid', contactUid) == contactUid
         && request.resource.data.status == 'accepted'
         && request.resource.data.source == 'handle'
+        && request.resource.data.get('contactUid', contactUid) == contactUid
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.acceptedAt == request.time
         && !request.resource.data.keys().hasAny(['inviteToken']);
@@ -964,7 +978,9 @@ service cloud.firestore {
       }
 
       allow create: if validCircleDirectCreate();
-      allow get, list: if circleDirectCanAccess();
+      allow get: if circleDirectCanAccess();
+      allow list: if circleEligible()
+        && request.auth.uid in resource.data.members;
       allow update: if circleDirectCanAccess() && validCircleDirectSummaryUpdate();
       allow delete: if false;
 
@@ -1153,10 +1169,12 @@ service cloud.firestore {
       }
 
       allow create: if validNewChat(chatId);
-      allow get, list: if ageEligible()
+      allow get: if ageEligible()
         && isAdultChat(resource.data)
         && isMember(resource.data)
         && neitherBlocked(request.auth.uid, otherMember(resource.data.members));
+      allow list: if ageEligible()
+        && request.auth.uid in resource.data.members;
       allow update: if ageEligible() && isAdultChat(resource.data) && isMember(resource.data)
         && neitherBlocked(request.auth.uid, otherMember(resource.data.members))
         && request.resource.data.members == resource.data.members
@@ -1240,7 +1258,9 @@ service cloud.firestore {
       }
 
       allow create: if validCircleGroupCreate(false);
-      allow get, list: if circleGroupCanAccess(groupId, resource.data, false);
+      allow get: if circleGroupCanAccess(groupId, resource.data, false);
+      allow list: if verifiedCircleEligible()
+        && request.auth.uid in resource.data.members;
       allow update: if !exists(circleGroupBlockedPath(groupId, request.auth.uid, false))
         && validCircleGroupUpdate(groupId, false);
       allow delete: if false;
@@ -1318,7 +1338,10 @@ service cloud.firestore {
       }
 
       allow create: if validCircleGroupCreate(true);
-      allow get, list: if circleGroupCanAccess(groupId, resource.data, true);
+      allow get: if circleGroupCanAccess(groupId, resource.data, true);
+      allow list: if circleEligible()
+        && circleAgeCohort() == 'unverified'
+        && request.auth.uid in resource.data.members;
       allow update: if !exists(circleGroupBlockedPath(groupId, request.auth.uid, true))
         && validCircleGroupUpdate(groupId, true);
       allow delete: if false;
@@ -1570,10 +1593,8 @@ service cloud.firestore {
         return signedIn()
           && request.auth.token.dostAgeCohort == 'adult'
           && request.auth.token.dostAgeEligible == true
-          && request.auth.token.dostAgeEligibleUntil is int
-          && request.auth.token.dostAgeEligibleUntil * 1000 > request.time.toMillis()
-          && request.auth.token.dostShieldUntil is int
-          && request.auth.token.dostShieldUntil * 1000 > request.time.toMillis()
+          && activeTokenTimeClaim('dostAgeEligibleUntil')
+          && activeTokenTimeClaim('dostShieldUntil')
           && request.auth.token.dostShieldSeats in [10, 25];
       }
 

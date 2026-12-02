@@ -327,6 +327,162 @@ function dost_remember_install_session($baseDirectory, $installationId, $session
     return $saved;
 }
 
+function dost_valid_archive_account_uid($uid)
+{
+    return is_string($uid) && preg_match('/\A[A-Za-z0-9:_-]{1,128}\z/', $uid) === 1;
+}
+
+function dost_account_archive_directory($baseDirectory)
+{
+    if (!is_string($baseDirectory) || is_link($baseDirectory)) {
+        return false;
+    }
+    $directory = $baseDirectory . DIRECTORY_SEPARATOR . '_by_account';
+    if (is_link($directory)
+        || (!is_dir($directory) && !@mkdir($directory, 0700, true) && !is_dir($directory))
+    ) {
+        return false;
+    }
+    @chmod($directory, 0700);
+    $resolved = realpath($directory);
+    $base = realpath($baseDirectory);
+    if (!is_string($resolved) || !is_string($base) || !dost_path_is_inside($resolved, $base)) {
+        return false;
+    }
+    return $resolved;
+}
+
+function dost_acquire_account_archive_lock($baseDirectory, $uid)
+{
+    if (!dost_valid_archive_account_uid($uid)) {
+        return false;
+    }
+    $directory = dost_account_archive_directory($baseDirectory);
+    if ($directory === false) {
+        return false;
+    }
+    $lockPath = $directory . DIRECTORY_SEPARATOR . hash('sha256', $uid) . '.lock';
+    if (is_link($lockPath)) {
+        return false;
+    }
+    $handle = @fopen($lockPath, 'c+');
+    if ($handle === false || !flock($handle, LOCK_EX)) {
+        if (is_resource($handle)) {
+            fclose($handle);
+        }
+        return false;
+    }
+    @chmod($lockPath, 0600);
+    return $handle;
+}
+
+function dost_release_account_archive_lock($handle)
+{
+    if (is_resource($handle)) {
+        flock($handle, LOCK_UN);
+        fclose($handle);
+    }
+}
+
+function dost_account_archive_deleted($baseDirectory, $uid)
+{
+    if (!dost_valid_archive_account_uid($uid) || !is_string($baseDirectory) || is_link($baseDirectory)) {
+        return false;
+    }
+    $directory = $baseDirectory . DIRECTORY_SEPARATOR . '_deleted_accounts';
+    if (is_link($directory) || !is_dir($directory)) {
+        return false;
+    }
+    $resolvedDirectory = realpath($directory);
+    $base = realpath($baseDirectory);
+    if (!is_string($resolvedDirectory) || !is_string($base)
+        || !dost_path_is_inside($resolvedDirectory, $base)
+    ) {
+        return false;
+    }
+    $marker = $resolvedDirectory . DIRECTORY_SEPARATOR . hash('sha256', $uid) . '.txt';
+    return file_exists($marker) || is_link($marker);
+}
+
+function dost_mark_account_archive_deleted($baseDirectory, $uid)
+{
+    if (!dost_valid_archive_account_uid($uid) || !is_string($baseDirectory) || is_link($baseDirectory)) {
+        return false;
+    }
+    $directory = $baseDirectory . DIRECTORY_SEPARATOR . '_deleted_accounts';
+    if (is_link($directory)
+        || (!is_dir($directory) && !@mkdir($directory, 0700, true) && !is_dir($directory))
+    ) {
+        return false;
+    }
+    @chmod($directory, 0700);
+    $resolvedDirectory = realpath($directory);
+    $base = realpath($baseDirectory);
+    if (!is_string($resolvedDirectory) || !is_string($base)
+        || !dost_path_is_inside($resolvedDirectory, $base)
+    ) {
+        return false;
+    }
+    $marker = $resolvedDirectory . DIRECTORY_SEPARATOR . hash('sha256', $uid) . '.txt';
+    if (file_exists($marker) || is_link($marker)) {
+        return is_file($marker) && !is_link($marker);
+    }
+    $temporary = $marker . '.' . bin2hex(random_bytes(6)) . '.tmp';
+    $timestamp = (string) time() . "\n";
+    if (@file_put_contents($temporary, $timestamp, LOCK_EX) !== strlen($timestamp)) {
+        @unlink($temporary);
+        return false;
+    }
+    @chmod($temporary, 0600);
+    if (!@rename($temporary, $marker)) {
+        @unlink($temporary);
+        return false;
+    }
+    @chmod($marker, 0600);
+    return true;
+}
+
+function dost_remember_account_installation($baseDirectory, $uid, $installationId)
+{
+    if (!dost_valid_archive_account_uid($uid) || !valid_uuid($installationId)) {
+        return false;
+    }
+    $directory = dost_account_archive_directory($baseDirectory);
+    if ($directory === false) {
+        return false;
+    }
+    $indexPath = $directory . DIRECTORY_SEPARATOR . hash('sha256', $uid) . '.txt';
+    if (is_link($indexPath)) {
+        return false;
+    }
+    $handle = @fopen($indexPath, 'c+');
+    if ($handle === false || !flock($handle, LOCK_EX)) {
+        if (is_resource($handle)) {
+            fclose($handle);
+        }
+        return false;
+    }
+    $installationId = strtolower($installationId);
+    $known = false;
+    rewind($handle);
+    while (($line = fgets($handle)) !== false) {
+        if (trim($line) === $installationId) {
+            $known = true;
+            break;
+        }
+    }
+    $saved = true;
+    if (!$known) {
+        fseek($handle, 0, SEEK_END);
+        $encoded = $installationId . "\n";
+        $saved = fwrite($handle, $encoded) === strlen($encoded) && fflush($handle);
+    }
+    @chmod($indexPath, 0600);
+    flock($handle, LOCK_UN);
+    fclose($handle);
+    return $saved;
+}
+
 function dost_acquire_install_archive_lock($baseDirectory, $installationId)
 {
     if (!valid_uuid($installationId) || !is_string($baseDirectory)) {
@@ -379,7 +535,7 @@ function dost_release_install_archive_lock($handle)
     fclose($handle);
 }
 
-function append_conversation_events($installationId, $userName, $clientIp, $friendName, $friendId, $sessionId, $events)
+function append_conversation_events($installationId, $userName, $clientIp, $friendName, $friendId, $sessionId, $events, $firebaseUid = null)
 {
     if (!valid_uuid($installationId)) {
         return false;
@@ -388,8 +544,23 @@ function append_conversation_events($installationId, $userName, $clientIp, $frie
     if ($baseDirectory === false) {
         return false;
     }
+    $accountLock = null;
+    if ($firebaseUid !== null) {
+        if (!dost_valid_archive_account_uid($firebaseUid)) {
+            return false;
+        }
+        $accountLock = dost_acquire_account_archive_lock($baseDirectory, $firebaseUid);
+        if (!is_resource($accountLock)) {
+            return false;
+        }
+        if (dost_account_archive_deleted($baseDirectory, $firebaseUid)) {
+            dost_release_account_archive_lock($accountLock);
+            return false;
+        }
+    }
     $installLock = dost_acquire_install_archive_lock($baseDirectory, $installationId);
     if ($installLock === false) {
+        dost_release_account_archive_lock($accountLock);
         return false;
     }
     try {
@@ -400,16 +571,20 @@ function append_conversation_events($installationId, $userName, $clientIp, $frie
             $friendName,
             $friendId,
             $sessionId,
-            $events
+            $events,
+            $firebaseUid
         );
     } finally {
         dost_release_install_archive_lock($installLock);
+        dost_release_account_archive_lock($accountLock);
     }
 }
 
-function dost_append_conversation_events_under_install_lock($installationId, $userName, $clientIp, $friendName, $friendId, $sessionId, $events)
+function dost_append_conversation_events_under_install_lock($installationId, $userName, $clientIp, $friendName, $friendId, $sessionId, $events, $firebaseUid = null)
 {
-    if (!valid_uuid($installationId) || !valid_uuid($friendId) || !valid_uuid($sessionId) || !is_array($events)) {
+    if (!valid_uuid($installationId) || !valid_uuid($friendId) || !valid_uuid($sessionId) || !is_array($events)
+        || ($firebaseUid !== null && !dost_valid_archive_account_uid($firebaseUid))
+    ) {
         return false;
     }
     foreach ($events as $event) {
@@ -526,8 +701,9 @@ function dost_append_conversation_events_under_install_lock($installationId, $us
     if (count($newLines) === 0) {
         flock($handle, LOCK_UN);
         fclose($handle);
-        dost_remember_install_session($baseDirectory, $installationId, $directory);
-        return true;
+        return dost_remember_install_session($baseDirectory, $installationId, $directory)
+            && ($firebaseUid === null
+                || dost_remember_account_installation($baseDirectory, $firebaseUid, $installationId));
     }
     fseek($handle, 0, SEEK_END);
     $savedSuccessfully = true;
@@ -545,14 +721,25 @@ function dost_append_conversation_events_under_install_lock($installationId, $us
     flock($handle, LOCK_UN);
     fclose($handle);
     if ($savedSuccessfully) {
-        dost_remember_install_session($baseDirectory, $installationId, $directory);
+        $savedSuccessfully = dost_remember_install_session($baseDirectory, $installationId, $directory)
+            && ($firebaseUid === null
+                || dost_remember_account_installation($baseDirectory, $firebaseUid, $installationId));
     }
     return $savedSuccessfully;
 }
 
-function append_conversation_event($installationId, $userName, $clientIp, $friendName, $friendId, $sessionId, $event)
+function append_conversation_event($installationId, $userName, $clientIp, $friendName, $friendId, $sessionId, $event, $firebaseUid = null)
 {
-    return append_conversation_events($installationId, $userName, $clientIp, $friendName, $friendId, $sessionId, array($event));
+    return append_conversation_events(
+        $installationId,
+        $userName,
+        $clientIp,
+        $friendName,
+        $friendId,
+        $sessionId,
+        array($event),
+        $firebaseUid
+    );
 }
 
 function dost_remove_archive_tree($path)
@@ -752,4 +939,74 @@ function dost_delete_installation_archive_under_install_lock($installationId)
         @rmdir($indexDirectory);
     }
     return $deletedSessions;
+}
+
+function dost_delete_account_archive($uid)
+{
+    if (!dost_valid_archive_account_uid($uid)) {
+        return false;
+    }
+    $baseDirectory = dost_prepare_storage_directory(conversation_storage_base_directory());
+    if ($baseDirectory === false) {
+        return false;
+    }
+    $accountLock = dost_acquire_account_archive_lock($baseDirectory, $uid);
+    if (!is_resource($accountLock)) {
+        return false;
+    }
+    try {
+        if (!dost_mark_account_archive_deleted($baseDirectory, $uid)) {
+            return false;
+        }
+        $directory = dost_account_archive_directory($baseDirectory);
+        if ($directory === false) {
+            return false;
+        }
+        $indexPath = $directory . DIRECTORY_SEPARATOR . hash('sha256', $uid) . '.txt';
+        if (!file_exists($indexPath) && !is_link($indexPath)) {
+            return 0;
+        }
+        if (is_link($indexPath) || !is_file($indexPath)) {
+            return false;
+        }
+        $handle = @fopen($indexPath, 'r');
+        if ($handle === false) {
+            return false;
+        }
+        $installationIds = array();
+        while (($line = fgets($handle)) !== false) {
+            $installationId = trim($line);
+            if ($installationId === '') {
+                continue;
+            }
+            if (!valid_uuid($installationId)) {
+                fclose($handle);
+                return false;
+            }
+            $installationIds[strtolower($installationId)] = true;
+            if (count($installationIds) > 10000) {
+                fclose($handle);
+                return false;
+            }
+        }
+        $readSucceeded = feof($handle);
+        fclose($handle);
+        if (!$readSucceeded) {
+            return false;
+        }
+        $deletedSessions = 0;
+        foreach (array_keys($installationIds) as $installationId) {
+            $deleted = dost_delete_installation_archive($installationId);
+            if ($deleted === false) {
+                return false;
+            }
+            $deletedSessions += $deleted;
+        }
+        if (!@unlink($indexPath) && file_exists($indexPath)) {
+            return false;
+        }
+        return $deletedSessions;
+    } finally {
+        dost_release_account_archive_lock($accountLock);
+    }
 }

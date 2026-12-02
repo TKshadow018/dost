@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Delete your Dost account</title>
+    <style>
+        body { font: 16px/1.5 system-ui, sans-serif; margin: 0; background: #f5f6fa; color: #172033; }
+        main { box-sizing: border-box; max-width: 560px; margin: 8vh auto; padding: 28px; background: white; border-radius: 16px; }
+        h1 { margin-top: 0; }
+        label { display: block; margin: 14px 0 6px; font-weight: 600; }
+        input { box-sizing: border-box; width: 100%; padding: 12px; font: inherit; }
+        button { margin-top: 14px; padding: 11px 16px; font: inherit; cursor: pointer; }
+        .danger { color: #a11b27; }
+        #status { min-height: 1.5em; margin-top: 16px; }
+        [hidden] { display: none !important; }
+    </style>
+</head>
+<body>
+<main>
+    <h1>Delete your Dost account</h1>
+    <p>Sign in with the account you want to delete. Account deletion permanently removes your Firebase account, profile, Circle contacts and tokens, public profile, and account-linked Dost conversation archives.</p>
+    <p>Messages already shared in another person's chat and copies held by OpenRouter or other model providers are not removed by Dost. Provider retention is controlled by those providers.</p>
+    <p class="danger"><strong>This action cannot be undone.</strong></p>
+    <section id="email-section" hidden>
+        <h2>Email and password</h2>
+        <form id="email-form">
+            <label for="email">Email</label>
+            <input id="email" type="email" autocomplete="username" required>
+            <label for="password">Password</label>
+            <input id="password" type="password" autocomplete="current-password" required>
+            <button type="submit">Sign in</button>
+        </form>
+    </section>
+    <section id="google-section" hidden>
+        <h2>Google account</h2>
+        <div id="google-button"></div>
+    </section>
+    <section id="confirm-section" hidden>
+        <label>
+            <input id="confirm-checkbox" type="checkbox">
+            I understand this permanently deletes my Dost account and account-linked data.
+        </label>
+        <label for="confirm-text">Type DELETE to confirm</label>
+        <input id="confirm-text" autocomplete="off">
+        <button id="delete-button" class="danger" type="button" disabled>Delete account permanently</button>
+    </section>
+    <p id="status" role="status" aria-live="polite"></p>
+</main>
+<script>
+    const statusText = document.getElementById("status");
+    const emailSection = document.getElementById("email-section");
+    const googleSection = document.getElementById("google-section");
+    const confirmSection = document.getElementById("confirm-section");
+    const confirmCheckbox = document.getElementById("confirm-checkbox");
+    const confirmText = document.getElementById("confirm-text");
+    const deleteButton = document.getElementById("delete-button");
+    let firebaseApiKey = "";
+    let idToken = "";
+
+    function showStatus(message, failed) {
+        statusText.textContent = message;
+        statusText.className = failed ? "danger" : "";
+    }
+
+    async function readJson(response) {
+        const body = await response.json();
+        if (!response.ok) {
+            throw new Error(body.error || body.message || "The request failed. Try again.");
+        }
+        return body;
+    }
+
+    async function setSignedInToken(token) {
+        if (!token) throw new Error("Firebase did not return a sign-in token.");
+        idToken = token;
+        confirmSection.hidden = false;
+        emailSection.hidden = true;
+        googleSection.hidden = true;
+        showStatus("Signed in. Confirm deletion below.", false);
+    }
+
+    async function signInWithGoogleCredential(googleIdToken) {
+        const response = await fetch(
+            "https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=" + encodeURIComponent(firebaseApiKey),
+            {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    postBody: "id_token=" + encodeURIComponent(googleIdToken) + "&providerId=google.com",
+                    requestUri: window.location.origin,
+                    returnSecureToken: true,
+                    returnIdpCredential: true
+                })
+            }
+        );
+        const body = await readJson(response);
+        await setSignedInToken(body.idToken);
+    }
+
+    document.getElementById("email-form").addEventListener("submit", async function (event) {
+        event.preventDefault();
+        showStatus("Signing in…", false);
+        try {
+            const response = await fetch(
+                "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=" + encodeURIComponent(firebaseApiKey),
+                {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        email: document.getElementById("email").value,
+                        password: document.getElementById("password").value,
+                        returnSecureToken: true
+                    })
+                }
+            );
+            const body = await readJson(response);
+            await setSignedInToken(body.idToken);
+        } catch (error) {
+            showStatus(error.message, true);
+        }
+    });
+
+    confirmCheckbox.addEventListener("change", updateDeleteButton);
+    confirmText.addEventListener("input", updateDeleteButton);
+
+    function updateDeleteButton() {
+        deleteButton.disabled = !confirmCheckbox.checked || confirmText.value !== "DELETE" || !idToken;
+    }
+
+    deleteButton.addEventListener("click", async function () {
+        deleteButton.disabled = true;
+        showStatus("Deleting your account and account-linked data…", false);
+        try {
+            const response = await fetch("delete_account.php", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "Authorization": "Bearer " + idToken
+                },
+                body: JSON.stringify({ confirmation: "DELETE" })
+            });
+            await readJson(response);
+            idToken = "";
+            confirmSection.hidden = true;
+            showStatus("Your Dost account and account-linked data have been deleted.", false);
+        } catch (error) {
+            showStatus(error.message, true);
+            updateDeleteButton();
+        }
+    });
+
+    fetch("delete_account.php?config=1")
+        .then(readJson)
+        .then(function (config) {
+            firebaseApiKey = config.api_key;
+            emailSection.hidden = false;
+            if (config.google_web_client_id) {
+                googleSection.hidden = false;
+                const script = document.createElement("script");
+                script.src = "https://accounts.google.com/gsi/client";
+                script.async = true;
+                script.onload = function () {
+                    window.google.accounts.id.initialize({
+                        client_id: config.google_web_client_id,
+                        callback: function (credential) {
+                            signInWithGoogleCredential(credential.credential)
+                                .catch(function (error) { showStatus(error.message, true); });
+                        }
+                    });
+                    window.google.accounts.id.renderButton(
+                        document.getElementById("google-button"),
+                        { theme: "outline", size: "large", text: "signin_with" }
+                    );
+                };
+                document.head.appendChild(script);
+            }
+        })
+        .catch(function (error) {
+            showStatus(error.message, true);
+        });
+</script>
+</body>
+</html>

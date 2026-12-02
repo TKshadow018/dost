@@ -320,6 +320,49 @@ if (!is_string($recreatedArchive) || strpos($recreatedArchive, 'new message') ==
     dost_test_fail('Deletion cutoff did not allow new messages while blocking old queued history.');
 }
 
+$accountUid = 'account-delete-test';
+$accountInstall = '55555555-5555-4555-8555-555555555555';
+$accountFriend = '66666666-6666-4666-8666-666666666666';
+$accountSession = '77777777-7777-4777-8777-777777777777';
+$accountMessage = array(
+    'message_id' => '88888888-8888-4888-8888-888888888888',
+    'role' => 'user',
+    'content' => 'account-linked archive event',
+    'timestamp_ms' => 1700000000000
+);
+if (!append_conversation_event(
+    $accountInstall,
+    'Account user',
+    '203.0.113.20',
+    'Friend',
+    $accountFriend,
+    $accountSession,
+    $accountMessage,
+    $accountUid
+)) {
+    dost_test_fail('Could not index a signed-in account archive.');
+}
+$accountIndex = $private . '/_by_account/' . hash('sha256', $accountUid) . '.txt';
+$accountDirectory = $private . '/Account_user_203.0.113.20/Friend/' . $accountSession;
+$accountDeletedSessions = dost_delete_account_archive($accountUid);
+if ($accountDeletedSessions !== 1 || is_dir($accountDirectory)
+    || is_file($accountIndex)
+    || !dost_account_archive_deleted($private, $accountUid)
+    || dost_delete_account_archive($accountUid) !== 0
+    || append_conversation_event(
+        $accountInstall,
+        'Account user',
+        '203.0.113.20',
+        'Friend',
+        $accountFriend,
+        $accountSession,
+        $accountMessage,
+        $accountUid
+    )
+) {
+    dost_test_fail('Account archive deletion was not complete, repeatable, or protected against delayed logs.');
+}
+
 $note = file_get_contents(__DIR__ . '/deletion-lookup.txt');
 if (!is_string($note)
     || strpos($note, 'installation_id') === false
@@ -329,4 +372,4 @@ if (!is_string($note)
     dost_test_fail('deletion-lookup.txt does not explain the install-id deletion API.');
 }
 
-fwrite(STDOUT, "PASS: archives default outside the web root, JSONL stores the installation id, and the delete API removes only indexed installation sessions.\n");
+fwrite(STDOUT, "PASS: archives default outside the web root, and installation/account deletion removes only indexed sessions and blocks delayed events.\n");

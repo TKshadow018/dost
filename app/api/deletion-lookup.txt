@@ -21,6 +21,18 @@ queued messages created before deletion are not re-archived after the request;
 new messages can still be archived. `cleanup_logs.php` remains a separate
 retention job and removes sessions only after more than 1,095 days.
 
+Signed-in AI logging also stores a hashed Firebase UID index at:
+
+  <archive-root>/_by_account/<sha256-firebase-uid>.txt
+
+The file contains installation UUIDs that were verified from Firebase ID
+tokens when their messages were archived. The Settings account-deletion flow
+uses `delete_account.php` to remove those indexed installation archives and
+leave a hashed account-deletion marker that blocks delayed logs. New
+authenticated logs are indexed automatically. Archives created before account
+indexing cannot be associated with a Firebase account; the in-app account
+deletion flow separately removes the current installation archive.
+
 Archives written before the installation id and index existed cannot be
 identified by the API. If an index is missing, an operator can search the
 private archive for records that do have the UUID:

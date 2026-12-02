@@ -337,12 +337,17 @@ function dost_age_http_form($url, $payload)
     );
 }
 
-function dost_age_service_account_token($credentials)
+function dost_age_service_account_token(
+    $credentials,
+    $scope = 'https://www.googleapis.com/auth/playintegrity https://www.googleapis.com/auth/identitytoolkit'
+)
 {
     if (!is_array($credentials)
         || !isset($credentials['client_email'], $credentials['private_key'])
         || !is_string($credentials['client_email'])
         || !is_string($credentials['private_key'])
+        || !is_string($scope)
+        || trim($scope) === ''
     ) {
         return false;
     }
@@ -350,7 +355,7 @@ function dost_age_service_account_token($credentials)
     $header = dost_age_base64url(json_encode(array('alg' => 'RS256', 'typ' => 'JWT')));
     $claims = dost_age_base64url(json_encode(array(
         'iss' => $credentials['client_email'],
-        'scope' => 'https://www.googleapis.com/auth/playintegrity https://www.googleapis.com/auth/identitytoolkit',
+        'scope' => trim($scope),
         'aud' => 'https://oauth2.googleapis.com/token',
         'iat' => $now,
         'exp' => $now + 3600

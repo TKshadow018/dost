@@ -298,6 +298,50 @@ class DostStore(context: Context, requestedProfileNamespace: String? = null) {
                 .apply()
         }
     }
+
+    fun deleteCurrentAccountData(accountId: String) {
+        require(accountId.isNotBlank()) { "A Firebase account is required to clear local account data." }
+        val registry = context.getSharedPreferences(ACCOUNT_REGISTRY_PREFERENCES, Context.MODE_PRIVATE)
+        synchronized(profileRegistryLock) {
+            check(activeProfileNamespace(context) == profileNamespace) {
+                "The active local profile changed before account deletion completed."
+            }
+            check(accountId == authenticationAccountId() || accountId == firebaseAccountId()) {
+                "The active local profile does not belong to this Firebase account."
+            }
+            val directories = if (profileNamespace == LEGACY_PROFILE_NAMESPACE) {
+                listOf(messagesDirectory, chatImagesDirectory, systemFriendPhotosDirectory)
+            } else {
+                listOf(File(context.filesDir, "profiles/$profileNamespace"))
+            }
+            directories.forEach { directory ->
+                check(!directory.exists() || directory.deleteRecursively()) {
+                    "Could not remove all local account files."
+                }
+            }
+            val storedPreferences = context.getSharedPreferences("dost_local_data", Context.MODE_PRIVATE)
+            val scopedPrefix = if (profileNamespace == LEGACY_PROFILE_NAMESPACE) {
+                null
+            } else {
+                "$profileNamespace."
+            }
+            val keysToClear = storedPreferences.all.keys.filter { key ->
+                if (scopedPrefix != null) {
+                    key.startsWith(scopedPrefix)
+                } else {
+                    !key.matches(Regex("account_[0-9a-f]{64}\\..*"))
+                }
+            }
+            val preferencesEditor = storedPreferences.edit()
+            keysToClear.forEach(preferencesEditor::remove)
+            check(preferencesEditor.commit()) { "Could not clear local account settings." }
+            check(registry.edit()
+                .remove("profile_for_${accountProfileNamespace(accountId)}")
+                .putString(ACTIVE_PROFILE_NAMESPACE, LEGACY_PROFILE_NAMESPACE)
+                .commit()) { "Could not clear the local account registry." }
+        }
+    }
+
     fun userTimeZoneId(): String = validZoneId(preferences.getString("user_time_zone", ZoneId.systemDefault().id) ?: ZoneId.systemDefault().id).id
     fun saveUserTimeZoneId(timeZoneId: String) {
         preferences.edit().putString("user_time_zone", validZoneId(timeZoneId).id).apply()
