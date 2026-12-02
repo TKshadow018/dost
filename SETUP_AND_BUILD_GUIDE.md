@@ -193,6 +193,20 @@ app\build\outputs\apk\release\app-release.apk
 
 Do not put passwords or keys in Gradle files, source control, or this guide. Release builds fail without `app/google-services.json` and the two signing password environment variables. `DOST_APP_CREDENTIAL_SECRET` must match the server value for authenticated server-key/archive operations; because it is compiled into the app, it is not a secure client secret.
 
+For Google Play, build an Android App Bundle (AAB) instead, in the same session:
+
+```powershell
+.\gradlew.bat clean :app:bundleRelease
+```
+
+The signed bundle is written to:
+
+```text
+app\build\outputs\bundle\release\app-release.aab
+```
+
+Upload that file in Play Console → Test and release → Internal testing → Create new release. Play re-signs installs with the Play App Signing key. Firebase already has the Play signing SHA-1/SHA-256 and the upload-key SHA-1, so use a `google-services.json` downloaded after December 2, 2026, which contains the OAuth clients for both keys.
+
 For Google Play distribution, configure Play App Signing and follow Play Console's current packaging requirements. Increase `versionCode` in `app/build.gradle` for each new release. Uploading an APK directly does not make it a Play-installed build.
 
 ## 6. Pre-release checklist
