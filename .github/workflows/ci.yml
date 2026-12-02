@@ -35,7 +35,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       DOST_KEYSTORE_PASSWORD: ci-only-store-password
-      DOST_KEY_PASSWORD: ci-only-key-password
+      # keytool creates PKCS12 stores, which ignore -keypass; the key uses the store password.
+      DOST_KEY_PASSWORD: ci-only-store-password
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
