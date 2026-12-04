@@ -18,6 +18,9 @@ internal data class PeopleIceServer(
     val credential: String
 )
 
+/** A non-2xx reply from the Hostinger API. Still an [IOException] so existing callers keep working. */
+internal class PeopleApiStatusException(val status: Int, message: String) : IOException(message)
+
 internal class PeopleCallApiClient(
     context: Context,
     private val app: FirebaseApp?
@@ -145,7 +148,7 @@ internal class PeopleCallApiClient(
                     throw IOException("The call service returned an invalid response.", exception)
                 }
                 if (status !in 200..299) {
-                    throw IOException(json.optString("error").ifBlank {
+                    throw PeopleApiStatusException(status, json.optString("error").ifBlank {
                         "The call service is unavailable (HTTP $status)."
                     })
                 }

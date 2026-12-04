@@ -617,6 +617,7 @@ internal object JaUrCatalog {
         map["They will not be able to message you in Circle."] = arrayOf("この人はCircleであなたにメッセージを送れなくなります。", "یہ Circle میں آپ کو پیغام نہیں بھیج سکیں گے۔")
         map["They will not be able to start or continue a chat with you."] = arrayOf("この人はあなたとのチャットを開始・継続できなくなります。", "یہ آپ کے ساتھ چیٹ شروع یا جاری نہیں رکھ سکیں گے۔")
         map["This AI character is blocked. Unblock it from chat options to continue."] = arrayOf("このAIキャラクターはブロックされています。続けるにはチャットのオプションからブロックを解除してください。", "یہ AI کردار بلاک ہے۔ جاری رکھنے کے لیے چیٹ کے اختیارات سے اسے ان بلاک کریں۔")
+        map["You can only connect with people in your own age group. Both of you need to confirm your age in Dost."] = arrayOf("同じ年齢グループの人としかつながれません。お2人ともDostで年齢を確認してください。", "آپ صرف اپنے ہی عمر گروپ کے لوگوں سے جڑ سکتے ہیں۔ آپ دونوں کو Dost میں اپنی عمر کی تصدیق کرنا ہوگی۔")
         map["This action is unavailable for this profile or account. Try again later."] = arrayOf("このプロフィールまたはアカウントではこの操作を利用できません。後でもう一度お試しください。", "یہ عمل اس پروفائل یا اکاؤنٹ کے لیے دستیاب نہیں۔ بعد میں دوبارہ کوشش کریں۔")
         map["This device’s data belongs to another account. Sign in with that account; your local chats are still here."] = arrayOf("この端末のデータは別のアカウントのものです。そのアカウントでサインインしてください。端末内のチャットは残っています。", "اس ڈیوائس کا ڈیٹا کسی اور اکاؤنٹ کا ہے۔ اسی اکاؤنٹ سے سائن ان کریں؛ آپ کی مقامی چیٹس ابھی یہیں ہیں۔")
         map["This invite link could not be used."] = arrayOf("この招待リンクは使用できませんでした。", "یہ دعوتی لنک استعمال نہیں ہو سکا۔")

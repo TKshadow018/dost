@@ -103,7 +103,7 @@ internal fun CircleContactsPanel(
                     repository.redeemCircleInvite(uid, token, ageCohort, "qr")
                     notice = socialLabel(language, "Contact added.", "পরিচিতি যোগ হয়েছে।", "संपर्क जोड़ दिया गया।")
                 } catch (error: Exception) {
-                    notice = peopleFailureMessage(error, language, socialLabel(language, "Could not add that contact.", "পরিচিতি যোগ করা যায়নি।", "संपर्क नहीं जोड़ा जा सका।"))
+                    notice = circleContactFailureMessage(error, language, socialLabel(language, "Could not add that contact.", "পরিচিতি যোগ করা যায়নি।", "संपर्क नहीं जोड़ा जा सका।"))
                 } finally {
                     busy = false
                 }
@@ -146,7 +146,7 @@ internal fun CircleContactsPanel(
             repository.redeemCircleInvite(uid, token, ageCohort, "invite")
             notice = socialLabel(language, "Contact added from your invite link.", "আমন্ত্রণ লিংক থেকে পরিচিতি যোগ হয়েছে।", "आमंत्रण लिंक से संपर्क जोड़ दिया गया।")
         } catch (error: Exception) {
-            notice = peopleFailureMessage(error, language, socialLabel(language, "This invite link could not be used.", "এই আমন্ত্রণ লিংক ব্যবহার করা যায়নি।", "यह आमंत्रण लिंक इस्तेमाल नहीं हो सका।"))
+            notice = circleContactFailureMessage(error, language, socialLabel(language, "This invite link could not be used.", "এই আমন্ত্রণ লিংক ব্যবহার করা যায়নি।", "यह आमंत्रण लिंक इस्तेमाल नहीं हो सका।"))
         } finally {
             busy = false
             onConsumedInviteToken()
@@ -229,7 +229,7 @@ internal fun CircleContactsPanel(
                             notice = socialLabel(language, "Request sent. They need to accept before you can chat.", "অনুরোধ পাঠানো হয়েছে। চ্যাট করতে তাদের সম্মতি লাগবে।", "अनुरोध भेजा गया। चैट से पहले उन्हें स्वीकार करना होगा।")
                         }
                     } catch (error: Exception) {
-                        notice = peopleFailureMessage(error, language, socialLabel(language, "No one is using that handle.", "সেই হ্যান্ডেল কেউ ব্যবহার করছে না।", "कोई उस हैंडल का उपयोग नहीं कर रहा।"))
+                        notice = circleContactFailureMessage(error, language, socialLabel(language, "No one is using that handle.", "সেই হ্যান্ডেল কেউ ব্যবহার করছে না।", "कोई उस हैंडल का उपयोग नहीं कर रहा।"))
                     } finally {
                         busy = false
                     }
@@ -323,7 +323,7 @@ internal fun CircleContactsPanel(
                             pasteToken = ""
                             notice = socialLabel(language, "Contact added.", "পরিচিতি যোগ হয়েছে।", "संपर्क जोड़ दिया गया।")
                         } catch (error: Exception) {
-                            notice = peopleFailureMessage(error, language, socialLabel(language, "Could not add that contact.", "পরিচিতি যোগ করা যায়নি।", "संपर्क नहीं जोड़ा जा सका।"))
+                            notice = circleContactFailureMessage(error, language, socialLabel(language, "Could not add that contact.", "পরিচিতি যোগ করা যায়নি।", "संपर्क नहीं जोड़ा जा सका।"))
                         } finally {
                             busy = false
                         }
@@ -344,7 +344,7 @@ internal fun CircleContactsPanel(
                             try {
                                 repository.acceptCircleHandleRequest(uid, request.uid, ageCohort)
                             } catch (error: Exception) {
-                                notice = peopleFailureMessage(error, language, socialLabel(language, "Could not accept that request.", "অনুরোধ গ্রহণ করা যায়নি।", "अनुरोध स्वीकार नहीं हो सका।"))
+                                notice = circleContactFailureMessage(error, language, socialLabel(language, "Could not accept that request.", "অনুরোধ গ্রহণ করা যায়নি।", "अनुरोध स्वीकार नहीं हो सका।"))
                             }
                         }
                     }, enabled = !busy) { Text(socialLabel(language, "Accept", "গ্রহণ করুন", "स्वीकार करें")) }

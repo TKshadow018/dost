@@ -197,6 +197,14 @@ internal fun peopleFailureMessage(
         if (cause is FirebaseFirestoreException) {
             peopleFailureMessageForFirestoreCode(cause.code.name, language)?.let { return it }
         }
+        if (cause is PeopleApiStatusException && cause.status in 400..499) {
+            // The server answered, so this is not a connection problem.
+            return if (cause.status == 429) {
+                peopleFailureMessageForFirestoreCode("RESOURCE_EXHAUSTED", language) ?: fallback
+            } else {
+                fallback
+            }
+        }
         if (cause is FirebaseNetworkException || cause is IOException) {
             return peopleConnectionFailureMessage(language)
         }
@@ -204,6 +212,36 @@ internal fun peopleFailureMessage(
     }
     return fallback
 }
+
+/**
+ * Circle contact rules only allow two people in the same Circle age group (unverified, teen or
+ * adult) to connect, so a PERMISSION_DENIED here usually means the other person is in a
+ * different group. Say that instead of the generic "unavailable" text.
+ */
+internal fun circleContactFailureMessage(
+    error: Throwable,
+    language: AppLanguage,
+    fallback: String
+): String {
+    var cause: Throwable? = error
+    while (cause != null) {
+        if (cause is FirebaseFirestoreException && cause.code.name == "PERMISSION_DENIED") {
+            return circleCohortMismatchMessage(language)
+        }
+        cause = cause.cause
+    }
+    return peopleFailureMessage(error, language, fallback)
+}
+
+internal fun circleCohortMismatchMessage(language: AppLanguage): String = when (language) {
+    AppLanguage.BANGLA -> "আপনি শুধু একই বয়সের গ্রুপের মানুষদের সঙ্গে যুক্ত হতে পারবেন। দুজনকেই অ্যাপে নিজের বয়স নিশ্চিত করতে হবে।"
+    AppLanguage.HINDI -> "आप केवल अपने ही आयु समूह के लोगों से जुड़ सकते हैं। दोनों को ऐप में अपनी आयु की पुष्टि करनी होगी।"
+    AppLanguage.ENGLISH -> CIRCLE_COHORT_MISMATCH_ENGLISH
+    AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, CIRCLE_COHORT_MISMATCH_ENGLISH)
+}
+
+private const val CIRCLE_COHORT_MISMATCH_ENGLISH =
+    "You can only connect with people in your own age group. Both of you need to confirm your age in Dost."
 
 internal fun peopleFailureMessageForFirestoreCode(code: String, language: AppLanguage): String? =
     when (code) {

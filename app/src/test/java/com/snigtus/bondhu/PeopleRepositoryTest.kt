@@ -60,6 +60,35 @@ class PeopleRepositoryTest {
     }
 
     @Test
+    fun circleContactFailuresExplainAgeGroupMismatchAndServerAnswers() {
+        val denied = com.google.firebase.firestore.FirebaseFirestoreException(
+            "denied",
+            com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED
+        )
+        assertEquals(
+            "You can only connect with people in your own age group. Both of you need to confirm your age in Dost.",
+            circleContactFailureMessage(denied, AppLanguage.ENGLISH, "fallback")
+        )
+        // A 404 from the handle lookup is an answer from the server, not a connection problem.
+        assertEquals(
+            "No one is using that handle.",
+            peopleFailureMessage(
+                PeopleApiStatusException(404, "No one is using that handle"),
+                AppLanguage.ENGLISH,
+                "No one is using that handle."
+            )
+        )
+        assertEquals(
+            "Connection problem. Check your internet and try again.",
+            peopleFailureMessage(
+                PeopleApiStatusException(503, "Handle lookup is unavailable"),
+                AppLanguage.ENGLISH,
+                "fallback"
+            )
+        )
+    }
+
+    @Test
     fun socialDiscoveryOnlyAcceptsAdultCohorts() {
         assertNull(socialAgeCohort("13"))
         assertNull(socialAgeCohort("17"))
