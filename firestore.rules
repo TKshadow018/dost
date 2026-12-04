@@ -56,15 +56,13 @@ service cloud.firestore {
         && data.ageCohort == circleAgeCohort();
     }
 
-    function sameCircleCohort(firstUid, secondUid) {
-      let firstProfile = circleProfile(firstUid);
-      let secondProfile = circleProfile(secondUid);
-      return firstProfile.uid == firstUid
-        && firstProfile.ageCohort == circleAgeCohort()
-        && secondProfile.uid == secondUid
-        && secondProfile.ageCohort == circleAgeCohort()
-        && firstProfile.ageCohort in ['unverified', 'teen', 'adult']
-        && firstProfile.ageCohort == secondProfile.ageCohort;
+    // Circle friendships are not limited by age group (parents, children, relatives, teachers and
+    // students can all connect). This only checks that both people still have a Circle profile.
+    function bothCircleProfilesExist(firstUid, secondUid) {
+      return hasCircleProfile(firstUid)
+        && hasCircleProfile(secondUid)
+        && circleProfile(firstUid).uid == firstUid
+        && circleProfile(secondUid).uid == secondUid;
     }
 
     function mutualCircleContacts(firstUid, secondUid) {
@@ -72,7 +70,7 @@ service cloud.firestore {
       let secondContact = get(circleContactPath(secondUid, firstUid)).data;
       return firstContact.status == 'accepted'
         && secondContact.status == 'accepted'
-        && sameCircleCohort(firstUid, secondUid);
+        && bothCircleProfilesExist(firstUid, secondUid);
     }
 
     function sameAgeCohort(firstUid, secondUid) {
@@ -519,7 +517,7 @@ service cloud.firestore {
             && exists(/databases/$(database)/documents/circleDirectChats/$(data.conversationId))
             && request.auth.uid in get(/databases/$(database)/documents/circleDirectChats/$(data.conversationId)).data.members
             && data.targetId in get(/databases/$(database)/documents/circleDirectChats/$(data.conversationId)).data.members
-            && sameCircleCohort(
+            && bothCircleProfilesExist(
               get(/databases/$(database)/documents/circleDirectChats/$(data.conversationId)).data.members[0],
               get(/databases/$(database)/documents/circleDirectChats/$(data.conversationId)).data.members[1]))
           || (data.surface == 'shield'
@@ -805,9 +803,9 @@ service cloud.firestore {
 
     match /circlePresence/{uid} {
       allow get: if circleEligible()
-        && circleProfileMatchesToken(uid)
-        && (request.auth.uid == uid
-          || (mutualCircleContacts(uid, request.auth.uid)
+        && ((request.auth.uid == uid && circleProfileMatchesToken(uid))
+          || (request.auth.uid != uid
+            && mutualCircleContacts(uid, request.auth.uid)
             && get(/databases/$(database)/documents/circleProfiles/$(uid)).data.onlineVisibility == 'contacts'
             && get(/databases/$(database)/documents/circleProfiles/$(uid)).data.lastSeenVisibility == 'contacts'));
       allow list: if false;
@@ -821,9 +819,9 @@ service cloud.firestore {
 
     match /circleProfilePhotos/{uid} {
       allow get: if circleEligible()
-        && circleProfileMatchesToken(uid)
-        && (request.auth.uid == uid
-          || (mutualCircleContacts(uid, request.auth.uid)
+        && ((request.auth.uid == uid && circleProfileMatchesToken(uid))
+          || (request.auth.uid != uid
+            && mutualCircleContacts(uid, request.auth.uid)
             && get(/databases/$(database)/documents/circleProfiles/$(uid)).data.photoVisibility == 'contacts'));
       allow list: if false;
       allow create, update: if circleEligible()
@@ -886,7 +884,7 @@ service cloud.firestore {
         && resource.data.ownerUid != request.auth.uid
         && resource.data.expiresAt is timestamp
         && resource.data.expiresAt > request.time
-        && sameCircleCohort(request.auth.uid, resource.data.ownerUid)
+        && bothCircleProfilesExist(request.auth.uid, resource.data.ownerUid)
         && neitherBlocked(request.auth.uid, resource.data.ownerUid)
         && !resource.data.keys().hasAny(['redeemedBy'])
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['redeemedBy', 'redeemedAt'])
@@ -901,7 +899,7 @@ service cloud.firestore {
       allow list: if circleEligible() && request.auth.uid == ownerUid;
       allow create: if circleEligible()
         && ownerUid != contactUid
-        && sameCircleCohort(ownerUid, contactUid)
+        && bothCircleProfilesExist(ownerUid, contactUid)
         && !exists(blockPath(ownerUid, contactUid))
         && !exists(blockPath(contactUid, ownerUid))
         && validCircleContactShape(request.resource.data, contactUid)
@@ -932,7 +930,7 @@ service cloud.firestore {
             && getAfter(circleContactPath(contactUid, ownerUid)).data.status == 'accepted')
         );
       allow update: if circleEligible()
-        && sameCircleCohort(ownerUid, contactUid)
+        && bothCircleProfilesExist(ownerUid, contactUid)
         && request.auth.uid == ownerUid
         && resource.data.status == 'pending'
         && resource.data.source == 'handle'
@@ -969,7 +967,7 @@ service cloud.firestore {
         return circleEligible()
           && resource.data.members is list
           && request.auth.uid in resource.data.members
-          && sameCircleCohort(resource.data.members[0], resource.data.members[1])
+          && bothCircleProfilesExist(resource.data.members[0], resource.data.members[1])
           && neitherBlocked(resource.data.members[0], resource.data.members[1]);
       }
 
@@ -1016,7 +1014,7 @@ service cloud.firestore {
       }
 
       allow create: if validCircleDirectCreate();
-      // Members keep read access to an existing chat after a cohort change; writes need the same cohort.
+      // Members can read and write an existing chat whatever their age groups are.
       allow get: if circleDirectHistoryReader();
       allow list: if circleEligible()
         && request.auth.uid in resource.data.members;
@@ -1035,7 +1033,7 @@ service cloud.firestore {
         allow create: if circleEligible()
           && parentChat().members is list
           && request.auth.uid in parentChat().members
-          && sameCircleCohort(parentChat().members[0], parentChat().members[1])
+          && bothCircleProfilesExist(parentChat().members[0], parentChat().members[1])
           && neitherBlocked(parentChat().members[0], parentChat().members[1])
           && request.resource.data.keys().hasAll(['senderUid', 'text', 'createdAt'])
           && request.resource.data.keys().hasOnly(['senderUid', 'text', 'createdAt'])
@@ -1051,7 +1049,7 @@ service cloud.firestore {
         allow update: if circleEligible()
           && parentChat().members is list
           && request.auth.uid in parentChat().members
-          && sameCircleCohort(parentChat().members[0], parentChat().members[1])
+          && bothCircleProfilesExist(parentChat().members[0], parentChat().members[1])
           && neitherBlocked(parentChat().members[0], parentChat().members[1])
           && validCircleReadReceiptUpdate();
         allow delete: if false;
@@ -1074,19 +1072,19 @@ service cloud.firestore {
         allow get, list: if circleEligible()
           && parentChat().members is list
           && request.auth.uid in parentChat().members
-          && sameCircleCohort(parentChat().members[0], parentChat().members[1])
+          && bothCircleProfilesExist(parentChat().members[0], parentChat().members[1])
           && neitherBlocked(parentChat().members[0], parentChat().members[1]);
         allow create, update: if circleEligible()
           && parentChat().members is list
           && request.auth.uid in parentChat().members
-          && sameCircleCohort(parentChat().members[0], parentChat().members[1])
+          && bothCircleProfilesExist(parentChat().members[0], parentChat().members[1])
           && neitherBlocked(parentChat().members[0], parentChat().members[1])
           && request.auth.uid == uid
           && validTypingIndicator();
         allow delete: if circleEligible()
           && parentChat().members is list
           && request.auth.uid in parentChat().members
-          && sameCircleCohort(parentChat().members[0], parentChat().members[1])
+          && bothCircleProfilesExist(parentChat().members[0], parentChat().members[1])
           && request.auth.uid == uid;
       }
     }

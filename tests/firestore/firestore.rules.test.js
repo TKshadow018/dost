@@ -894,7 +894,8 @@ test("teen Circle privacy defaults keep handles, presence, and photos private", 
   await assertSucceeds(getDoc(doc(teen, "circleProfiles/teen")));
   await assertSucceeds(getDoc(doc(teen, "circlePresence/teen")));
   await assertSucceeds(getDoc(doc(teen, "circleProfilePhotos/teen")));
-  await assertFails(getDoc(doc(user("alice"), "circleProfilePhotos/teen")));
+  // An accepted contact of any age group sees the photo the teen shares with contacts.
+  await assertSucceeds(getDoc(doc(user("alice"), "circleProfilePhotos/teen")));
   await assertFails(getDoc(doc(user("alice"), "circleProfiles/teen")));
   await assertFails(getDoc(doc(user("alice"), "circleHandles/teen-handle")));
   await assertFails(getDoc(doc(user("alice"), "circlePresence/teen")));
@@ -1601,7 +1602,8 @@ test("Circle group invites require admin authority and invitee acceptance", asyn
       createdAt: serverTimestamp(),
     }),
   );
-  await assertFails(setDoc(doc(alice, "circleGroups/friends/invites/teen"), {
+  // Age group does not block inviting an accepted contact (for example a family group).
+  await assertSucceeds(setDoc(doc(alice, "circleGroups/friends/invites/teen"), {
     groupId: "friends",
     groupName: "Friends",
     inviteeUid: "teen",
@@ -1962,7 +1964,7 @@ test("unverified Circle users can create, invite, and message only unverified gr
   assert.equal(legacyGroups.size, 1);
 });
 
-test("unverified Circle contacts can chat within their cohort but not access public People", async () => {
+test("unverified Circle contacts can chat, and friends in other age groups can connect, but not access public People", async () => {
   const alice = unverifiedUser("alice");
   const bob = unverifiedUser("bob");
   const teen = user("teen", { dostAgeCohort: "teen" });
@@ -2011,9 +2013,11 @@ test("unverified Circle contacts can chat within their cohort but not access pub
     lastMessageId: "",
   }));
   await assertFails(getDoc(doc(teen, "circleDirectChats/alice_bob")));
-  await assertFails(setDoc(doc(teen, "circleContacts/alice/contacts/teen"), {
+  // Age group does not limit friendships: a teen can request an unverified adult's contact.
+  await assertSucceeds(setDoc(doc(teen, "circleContacts/alice/contacts/teen"), {
     status: "pending",
     source: "handle",
+    contactUid: "teen",
     createdAt: serverTimestamp(),
   }));
 });
@@ -2537,7 +2541,8 @@ test("handle contact requests require acceptance before a 1:1 Circle chat", asyn
   await assertSucceeds(message.commit());
   await assertSucceeds(getDoc(doc(bob, "circleDirectChats/alice_bob/messages/m1")));
   await assertFails(getDoc(doc(user("mallory"), "circleDirectChats/alice_bob")));
-  await assertFails(setDoc(doc(user("teen", { dostAgeCohort: "teen" }), "circleContacts/alice/contacts/teen"), {
+  // A teen can send a handle request to an adult: age group does not limit friendships.
+  await assertSucceeds(setDoc(doc(user("teen", { dostAgeCohort: "teen" }), "circleContacts/alice/contacts/teen"), {
     status: "pending",
     source: "handle",
     createdAt: serverTimestamp(),
@@ -2578,7 +2583,7 @@ test("blocking a Circle 1:1 contact denies the direct chat but still allows a sa
   }));
 });
 
-test("after a cohort change, existing Circle contacts and direct chats stay readable but read-only", async () => {
+test("after a cohort change, existing Circle contacts and direct chats stay fully usable", async () => {
   await seedMutualCircleContacts("alice", "bob", "unverified");
   await testEnv.withSecurityRulesDisabled(async (context) => {
     const firestore = context.firestore();
@@ -2619,11 +2624,114 @@ test("after a cohort change, existing Circle contacts and direct chats stay read
     text: "cross-cohort",
     createdAt: serverTimestamp(),
   });
-  await assertFails(send.commit());
+  await assertSucceeds(send.commit());
 
   // Blocking still removes history access.
   await testEnv.withSecurityRulesDisabled(async (context) => {
     await setDoc(doc(context.firestore(), "peopleBlocks/bob/blockedUsers/alice"), { createdAt: serverTimestamp() });
   });
   await assertFails(getDoc(doc(adultAlice, "circleDirectChats/alice_bob")));
+});
+
+
+test("people in different age groups can add each other by handle, invite link and chat", async () => {
+  const profile = (uid, ageCohort) => ({
+    uid,
+    ageCohort,
+    handleLookupEnabled: ageCohort === "adult",
+    lastSeenVisibility: ageCohort === "adult" ? "contacts" : "nobody",
+    onlineVisibility: ageCohort === "adult" ? "contacts" : "nobody",
+    photoVisibility: "contacts",
+    updatedAt: serverTimestamp(),
+  });
+  const parent = user("parent");
+  const child = user("child", { dostAgeCohort: "teen" });
+  const uncle = unverifiedUser("uncle");
+  await assertSucceeds(setDoc(doc(parent, "circleProfiles/parent"), profile("parent", "adult")));
+  await assertSucceeds(setDoc(doc(child, "circleProfiles/child"), profile("child", "teen")));
+  await assertSucceeds(setDoc(doc(uncle, "circleProfiles/uncle"), profile("uncle", "unverified")));
+
+  // Handle request: teen -> adult, adult accepts.
+  await assertSucceeds(setDoc(doc(child, "circleContacts/parent/contacts/child"), {
+    status: "pending",
+    source: "handle",
+    contactUid: "child",
+    createdAt: serverTimestamp(),
+  }));
+  const accept = writeBatch(parent);
+  accept.update(doc(parent, "circleContacts/parent/contacts/child"), {
+    status: "accepted",
+    acceptedAt: serverTimestamp(),
+  });
+  accept.set(doc(parent, "circleContacts/child/contacts/parent"), {
+    status: "accepted",
+    source: "handle",
+    contactUid: "parent",
+    createdAt: serverTimestamp(),
+    acceptedAt: serverTimestamp(),
+  });
+  await assertSucceeds(accept.commit());
+
+  // Invite link: unverified redeems an adult's link.
+  const token = "b".repeat(64);
+  await assertSucceeds(setDoc(doc(parent, `circleInviteLinks/${token}`), {
+    ownerUid: "parent",
+    createdAt: serverTimestamp(),
+    expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+  }));
+  const redeem = writeBatch(uncle);
+  redeem.set(doc(uncle, "circleContacts/uncle/contacts/parent"), {
+    status: "accepted",
+    source: "invite",
+    contactUid: "parent",
+    inviteToken: token,
+    createdAt: serverTimestamp(),
+    acceptedAt: serverTimestamp(),
+  });
+  redeem.set(doc(uncle, "circleContacts/parent/contacts/uncle"), {
+    status: "accepted",
+    source: "invite",
+    contactUid: "uncle",
+    inviteToken: token,
+    createdAt: serverTimestamp(),
+    acceptedAt: serverTimestamp(),
+  });
+  redeem.update(doc(uncle, `circleInviteLinks/${token}`), {
+    redeemedBy: "uncle",
+    redeemedAt: serverTimestamp(),
+  });
+  await assertSucceeds(redeem.commit());
+
+  // 1:1 chat between the teen and the adult, and messages both ways.
+  await assertSucceeds(setDoc(doc(parent, "circleDirectChats/child_parent"), {
+    members: ["child", "parent"],
+    createdBy: "parent",
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    lastMessage: "",
+    lastMessageSenderUid: "",
+    lastMessageAt: serverTimestamp(),
+    lastMessageId: "",
+  }));
+  for (const [sender, senderUid, id] of [[child, "child", "c1"], [parent, "parent", "p1"]]) {
+    const send = writeBatch(sender);
+    send.update(doc(sender, "circleDirectChats/child_parent"), {
+      lastMessage: `hi from ${senderUid}`,
+      lastMessageSenderUid: senderUid,
+      lastMessageAt: serverTimestamp(),
+      lastMessageId: id,
+      updatedAt: serverTimestamp(),
+    });
+    send.set(doc(sender, `circleDirectChats/child_parent/messages/${id}`), {
+      senderUid,
+      text: `hi from ${senderUid}`,
+      createdAt: serverTimestamp(),
+    });
+    await assertSucceeds(send.commit());
+  }
+  await assertSucceeds(getDoc(doc(child, "circleDirectChats/child_parent/messages/p1")));
+  // Blocking still works across age groups, and strangers still cannot read the chat.
+  await assertFails(getDoc(doc(uncle, "circleDirectChats/child_parent")));
+  await assertSucceeds(setDoc(doc(child, "peopleBlocks/child/blockedUsers/parent"), { createdAt: serverTimestamp() }));
+  await assertFails(getDoc(doc(parent, "circleDirectChats/child_parent")));
 });

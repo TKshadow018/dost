@@ -63,10 +63,8 @@ if ($requesterProfileResponse['status'] !== 200) {
 }
 $requesterProfile = dost_call_document_fields($requesterProfileResponse);
 $requesterCohort = dost_circle_profile_cohort($requesterProfile);
-if (($requesterProfile['uid'] ?? '') !== $uid
-    || $requesterCohort === ''
-    || dost_call_user_circle_cohort($settings['project_id'], $serviceToken, $uid) !== $requesterCohort
-) {
+// Circle friendships are not limited by age group; the requester only needs a valid Circle profile.
+if (($requesterProfile['uid'] ?? '') !== $uid || $requesterCohort === '') {
     dost_call_respond(403, array('error' => 'Handle lookup is not available for this account'));
 }
 $handleResponse = dost_call_firestore_get(
@@ -102,7 +100,7 @@ $profile = dost_call_document_fields($profileResponse);
 $ownerCohort = dost_circle_profile_cohort($profile);
 if (!dost_circle_profile_allows_lookup($profile)
     || ($profile['uid'] ?? '') !== $ownerUid
-    || $ownerCohort !== $requesterCohort
+    || $ownerCohort === ''
 ) {
     dost_call_respond(404, array('error' => 'No one is using that handle'));
 }

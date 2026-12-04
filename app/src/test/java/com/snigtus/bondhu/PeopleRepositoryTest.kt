@@ -1,6 +1,7 @@
 package com.snigtus.dost
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -60,15 +61,16 @@ class PeopleRepositoryTest {
     }
 
     @Test
-    fun circleContactFailuresExplainAgeGroupMismatchAndServerAnswers() {
-        val denied = com.google.firebase.firestore.FirebaseFirestoreException(
-            "denied",
-            com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED
-        )
+    fun circleContactFailuresAreNeutralAndServerAnswersAreNotConnectionProblems() {
         assertEquals(
-            "You can only connect with people in your own age group. Both of you need to confirm your age in Dost.",
-            circleContactFailureMessage(denied, AppLanguage.ENGLISH, "fallback")
+            "This request couldn't be completed. Check the link or handle and try again later.",
+            circleContactDeniedMessage(AppLanguage.ENGLISH)
         )
+        listOf(AppLanguage.BANGLA, AppLanguage.HINDI, AppLanguage.JAPANESE, AppLanguage.URDU).forEach { language ->
+            val message = circleContactDeniedMessage(language)
+            assertNotEquals(circleContactDeniedMessage(AppLanguage.ENGLISH), message)
+            assertFalse(message.contains("age", ignoreCase = true))
+        }
         // A 404 from the handle lookup is an answer from the server, not a connection problem.
         assertEquals(
             "No one is using that handle.",

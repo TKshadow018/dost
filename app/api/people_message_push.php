@@ -112,7 +112,11 @@ if (!$eligibleUser) {
 if (!$isCircleGroup) {
     $peerUid = $recipientUids[0];
     $eligiblePeer = $isCircleDirect
-        ? dost_call_user_circle_cohort($settings['project_id'], $serviceToken, $peerUid) === $senderCircleCohort
+        ? in_array(
+            dost_call_user_circle_cohort($settings['project_id'], $serviceToken, $peerUid),
+            array('unverified', 'teen', 'adult'),
+            true
+        )
         : ($isCipher
             ? dost_call_user_is_cipher_eligible($settings['project_id'], $serviceToken, $peerUid)
             : dost_call_user_is_eligible($settings['project_id'], $serviceToken, $peerUid, $now));
