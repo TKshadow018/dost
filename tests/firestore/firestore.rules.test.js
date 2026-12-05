@@ -2735,3 +2735,28 @@ test("people in different age groups can add each other by handle, invite link a
   await assertSucceeds(setDoc(doc(child, "peopleBlocks/child/blockedUsers/parent"), { createdAt: serverTimestamp() }));
   await assertFails(getDoc(doc(parent, "circleDirectChats/child_parent")));
 });
+
+test("opening a new Circle 1:1 chat can read the not-yet-created chat first (app reads before it creates)", async () => {
+  await seedMutualCircleContacts("alice", "bob");
+  await seedCircleProfile("bob", "unverified");
+  // 1.0.6 openCircleDirectChat: get() first, then set() if it doesn't exist.
+  const alice = user("alice");
+  const bob = unverifiedUser("bob");
+  const missing = await assertSucceeds(getDoc(doc(alice, "circleDirectChats/alice_bob")));
+  assert.equal(missing.exists(), false);
+  await assertSucceeds(getDoc(doc(bob, "circleDirectChats/alice_bob")));
+  // Someone whose uid isn't part of the chat id can't probe it.
+  await assertFails(getDoc(doc(user("mallory"), "circleDirectChats/alice_bob")));
+  await assertSucceeds(setDoc(doc(alice, "circleDirectChats/alice_bob"), {
+    members: ["alice", "bob"],
+    createdBy: "alice",
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    lastMessage: "",
+    lastMessageSenderUid: "",
+    lastMessageAt: serverTimestamp(),
+    lastMessageId: "",
+  }));
+  await assertSucceeds(getDoc(doc(bob, "circleDirectChats/alice_bob")));
+  await assertFails(getDoc(doc(user("mallory"), "circleDirectChats/alice_bob")));
+});
