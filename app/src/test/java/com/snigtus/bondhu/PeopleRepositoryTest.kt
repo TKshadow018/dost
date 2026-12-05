@@ -1,6 +1,7 @@
 package com.snigtus.dost
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -56,6 +57,36 @@ class PeopleRepositoryTest {
         assertEquals(
             fallback,
             peopleFailureMessage(IllegalStateException("private profile detail"), AppLanguage.ENGLISH, fallback)
+        )
+    }
+
+    @Test
+    fun circleContactFailuresAreNeutralAndServerAnswersAreNotConnectionProblems() {
+        assertEquals(
+            "This request couldn't be completed. Check the link or handle and try again later.",
+            circleContactDeniedMessage(AppLanguage.ENGLISH)
+        )
+        listOf(AppLanguage.BANGLA, AppLanguage.HINDI, AppLanguage.JAPANESE, AppLanguage.URDU).forEach { language ->
+            val message = circleContactDeniedMessage(language)
+            assertNotEquals(circleContactDeniedMessage(AppLanguage.ENGLISH), message)
+            assertFalse(message.contains("age", ignoreCase = true))
+        }
+        // A 404 from the handle lookup is an answer from the server, not a connection problem.
+        assertEquals(
+            "No one is using that handle.",
+            peopleFailureMessage(
+                PeopleApiStatusException(404, "No one is using that handle"),
+                AppLanguage.ENGLISH,
+                "No one is using that handle."
+            )
+        )
+        assertEquals(
+            "Connection problem. Check your internet and try again.",
+            peopleFailureMessage(
+                PeopleApiStatusException(503, "Handle lookup is unavailable"),
+                AppLanguage.ENGLISH,
+                "fallback"
+            )
         )
     }
 

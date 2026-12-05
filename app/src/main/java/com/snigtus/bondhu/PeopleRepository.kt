@@ -197,6 +197,14 @@ internal fun peopleFailureMessage(
         if (cause is FirebaseFirestoreException) {
             peopleFailureMessageForFirestoreCode(cause.code.name, language)?.let { return it }
         }
+        if (cause is PeopleApiStatusException && cause.status in 400..499) {
+            // The server answered, so this is not a connection problem.
+            return if (cause.status == 429) {
+                peopleFailureMessageForFirestoreCode("RESOURCE_EXHAUSTED", language) ?: fallback
+            } else {
+                fallback
+            }
+        }
         if (cause is FirebaseNetworkException || cause is IOException) {
             return peopleConnectionFailureMessage(language)
         }
@@ -204,6 +212,36 @@ internal fun peopleFailureMessage(
     }
     return fallback
 }
+
+/**
+ * Circle contacts are not limited by age group. A PERMISSION_DENIED in the add-contact flows now means
+ * a block, an expired or used invite, or the other person's account state, so say that neutrally
+ * instead of the generic "unavailable for this profile or account" text.
+ */
+internal fun circleContactFailureMessage(
+    error: Throwable,
+    language: AppLanguage,
+    fallback: String
+): String {
+    var cause: Throwable? = error
+    while (cause != null) {
+        if (cause is FirebaseFirestoreException && cause.code.name == "PERMISSION_DENIED") {
+            return circleContactDeniedMessage(language)
+        }
+        cause = cause.cause
+    }
+    return peopleFailureMessage(error, language, fallback)
+}
+
+internal fun circleContactDeniedMessage(language: AppLanguage): String = when (language) {
+    AppLanguage.BANGLA -> "এই অনুরোধটি এখন সম্পন্ন করা যাচ্ছে না। লিংক বা হ্যান্ডেল ঠিক আছে কিনা দেখে পরে আবার চেষ্টা করুন।"
+    AppLanguage.HINDI -> "यह अनुरोध अभी पूरा नहीं हो सका। लिंक या हैंडल जाँचकर बाद में फिर कोशिश करें।"
+    AppLanguage.ENGLISH -> CIRCLE_CONTACT_DENIED_ENGLISH
+    AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, CIRCLE_CONTACT_DENIED_ENGLISH)
+}
+
+private const val CIRCLE_CONTACT_DENIED_ENGLISH =
+    "This request couldn't be completed. Check the link or handle and try again later."
 
 internal fun peopleFailureMessageForFirestoreCode(code: String, language: AppLanguage): String? =
     when (code) {
