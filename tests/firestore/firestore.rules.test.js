@@ -2760,3 +2760,44 @@ test("opening a new Circle 1:1 chat can read the not-yet-created chat first (app
   await assertSucceeds(getDoc(doc(bob, "circleDirectChats/alice_bob")));
   await assertFails(getDoc(doc(user("mallory"), "circleDirectChats/alice_bob")));
 });
+
+test("Circle profile cards show a contact's name to their contacts only", async () => {
+  await seedMutualCircleContacts("alice", "bob");
+  await seedCircleProfile("bob", "unverified");
+  const alice = user("alice");
+  const bob = unverifiedUser("bob");
+  const card = (displayName, handle = "") => ({ displayName, handle, updatedAt: serverTimestamp() });
+
+  // Owners write their own card; the shape is strict.
+  await assertSucceeds(setDoc(doc(alice, "circleProfileCards/alice"), card("Alice A", "alice_a")));
+  await assertSucceeds(setDoc(doc(bob, "circleProfileCards/bob"), card("Bob")));
+  await assertFails(setDoc(doc(alice, "circleProfileCards/bob"), card("Not Bob")));
+  await assertFails(setDoc(doc(alice, "circleProfileCards/alice"), card("")));
+  await assertFails(setDoc(doc(alice, "circleProfileCards/alice"), card("x".repeat(61))));
+  await assertFails(setDoc(doc(alice, "circleProfileCards/alice"), card("Alice", "Bad Handle")));
+  await assertFails(setDoc(doc(alice, "circleProfileCards/alice"), { ...card("Alice"), uid: "alice" }));
+  await assertFails(setDoc(doc(alice, "circleProfileCards/alice"), { displayName: "Alice", handle: "", updatedAt: new Date(0) }));
+
+  // Accepted contacts read each other's cards across age groups; strangers can't; nobody can list.
+  await assertSucceeds(getDoc(doc(alice, "circleProfileCards/alice")));
+  await assertSucceeds(getDoc(doc(alice, "circleProfileCards/bob")));
+  await assertSucceeds(getDoc(doc(bob, "circleProfileCards/alice")));
+  await assertFails(getDoc(doc(user("mallory"), "circleProfileCards/alice")));
+  await assertFails(getDocs(collection(alice, "circleProfileCards")));
+
+  // A pending handle request: the recipient can see who is asking, the sender can't see the recipient yet.
+  await seedCircleProfile("carol");
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), "circleContacts/carol/contacts/dave"), { status: "pending", source: "handle" });
+    await setDoc(doc(context.firestore(), "circleProfileCards/dave"), { displayName: "Dave", handle: "" });
+    await setDoc(doc(context.firestore(), "circleProfileCards/carol"), { displayName: "Carol", handle: "" });
+  });
+  await assertSucceeds(getDoc(doc(user("carol"), "circleProfileCards/dave")));
+  await assertFails(getDoc(doc(user("dave"), "circleProfileCards/carol")));
+
+  // A block hides the card again.
+  await assertSucceeds(setDoc(doc(bob, "peopleBlocks/bob/blockedUsers/alice"), { createdAt: serverTimestamp() }));
+  await assertFails(getDoc(doc(alice, "circleProfileCards/bob")));
+  await assertFails(getDoc(doc(bob, "circleProfileCards/alice")));
+  await assertSucceeds(deleteDoc(doc(bob, "circleProfileCards/bob")));
+});

@@ -41,6 +41,81 @@ internal data class CirclePrivacyProfile(
     val photoVisibility: String
 )
 
+/** What a Circle contact chose to show their contacts: their Dost name and, if they claimed one, their @handle. */
+internal data class CircleProfileCard(
+    val uid: String,
+    val displayName: String,
+    val handle: String
+)
+
+internal const val CIRCLE_PROFILE_CARD_NAME_MAX = 60
+
+internal fun sanitizeCircleDisplayName(raw: String): String =
+    raw.replace(Regex("[\\p{Cntrl}]"), " ").replace(Regex("\\s+"), " ").trim().take(CIRCLE_PROFILE_CARD_NAME_MAX)
+
+/**
+ * The label to show for a Circle peer: their name, else their @handle, else a short neutral label.
+ * Never the raw uid, which looked like a random hash to people.
+ */
+internal fun circlePeerLabel(card: CircleProfileCard?, fallback: String): String = when {
+    card == null -> fallback
+    card.displayName.isNotBlank() -> card.displayName
+    card.handle.isNotBlank() -> "@${card.handle}"
+    else -> fallback
+}
+
+/** One row on the Friend Circle home screen: a 1:1 chat, or an accepted contact you have not messaged yet. */
+internal data class CircleHomeDirectItem(
+    val chatId: String,
+    val peerUid: String,
+    val lastMessage: String,
+    val lastMessageAtMillis: Long,
+    val hasChat: Boolean
+) {
+    fun toDirectChat(): CircleDirectChat = CircleDirectChat(chatId, peerUid, lastMessage, lastMessageAtMillis)
+}
+
+/**
+ * Recent 1:1 chats first (newest first), then accepted contacts without a chat yet, so the home
+ * screen is never empty while you have a Circle friend. Pending requests are not shown here.
+ */
+internal fun buildCircleHomeDirectItems(
+    uid: String,
+    chats: List<CircleDirectChat>,
+    contacts: List<CircleContact>
+): List<CircleHomeDirectItem> {
+    if (uid.isBlank()) return emptyList()
+    val fromChats = chats
+        .filter { it.peerUid.isNotBlank() && it.peerUid != uid }
+        .distinctBy { it.id }
+        .sortedByDescending { it.lastMessageAtMillis }
+        .map { CircleHomeDirectItem(it.id, it.peerUid, it.lastMessage, it.lastMessageAtMillis, hasChat = true) }
+    val chatPeers = fromChats.mapTo(mutableSetOf()) { it.peerUid }
+    val fromContacts = contacts
+        .filter { it.status == "accepted" && it.uid.isNotBlank() && it.uid != uid && it.uid !in chatPeers }
+        .distinctBy { it.uid }
+        .map { CircleHomeDirectItem(circleDirectChatId(uid, it.uid), it.uid, "", 0L, hasChat = false) }
+    return fromChats + fromContacts
+}
+
+/** "9:41 AM" for today, "Dec 4, 9:41 AM" for older messages, "" while the server time is pending. */
+internal fun circleMessageTimeLabel(
+    createdAtMillis: Long,
+    nowMillis: Long,
+    zone: java.time.ZoneId,
+    locale: java.util.Locale
+): String {
+    if (createdAtMillis <= 0L) return ""
+    val time = java.time.Instant.ofEpochMilli(createdAtMillis).atZone(zone)
+    val today = java.time.Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+    val pattern = when {
+        time.toLocalDate() == today -> "h:mm a"
+        time.year == today.year -> "MMM d, h:mm a"
+        else -> "MMM d yyyy, h:mm a"
+    }
+    return time.format(java.time.format.DateTimeFormatter.ofPattern(pattern, locale))
+}
+
 internal fun circleDirectChatId(firstUid: String, secondUid: String): String {
     val members = listOf(firstUid, secondUid).sorted()
     return "${members[0]}_${members[1]}"

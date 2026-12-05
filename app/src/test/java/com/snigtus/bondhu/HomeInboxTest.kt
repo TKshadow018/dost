@@ -182,4 +182,27 @@ class HomeInboxTest {
             ).map { it.key }
         )
     }
+
+    @Test
+    fun circleHomeShowsDirectChatsAndContactsWithNames() {
+        val items = buildCircleHomeDirectItems(
+            "me",
+            listOf(CircleDirectChat("me_peer1", "peer1", "hello", 2_000L)),
+            listOf(CircleContact("peer2", "accepted", "invite", incoming = false))
+        )
+        val entries = buildCircleInboxEntries(
+            conversations = emptyList(),
+            circleDirectItems = items,
+            circleDirectTitles = mapOf("peer1" to "Tushar"),
+            circleDirectFallbackTitle = "Circle friend"
+        )
+        assertEquals(listOf("Tushar", "Circle friend"), entries.map { it.title })
+        assertEquals("circle:me_peer1", entries.first().key)
+        val people = filterHomeInboxEntries(entries, HomeInboxFilter.PEOPLE, "", emptySet(), emptyMap())
+        assertEquals(2, people.size)
+        val searched = filterHomeInboxEntries(entries, HomeInboxFilter.PEOPLE, "hell", emptySet(), emptyMap())
+        assertEquals(listOf("Tushar"), searched.map { it.title })
+        val archived = filterHomeInboxEntries(entries, HomeInboxFilter.PEOPLE, "", setOf("circle:me_peer1"), emptyMap())
+        assertEquals(listOf("Circle friend"), archived.map { it.title })
+    }
 }

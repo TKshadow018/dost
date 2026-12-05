@@ -775,6 +775,35 @@ service cloud.firestore {
       allow delete: if circleEligible() && request.auth.uid == uid;
     }
 
+    // What a Circle user shows their contacts instead of a uid: their Dost name and, if claimed,
+    // their @handle. Readable by the owner and by anyone who has this uid in their own contact list
+    // (an accepted contact, or the recipient of a pending request from them, so they can see who is
+    // asking). Someone who only sent a request can't read the recipient's card until it's accepted.
+    // Never listable, and hidden when either side has blocked the other.
+    match /circleProfileCards/{uid} {
+      function validCircleProfileCard() {
+        let data = request.resource.data;
+        return circleEligible()
+          && request.auth.uid == uid
+          && data.keys().hasAll(['displayName', 'handle', 'updatedAt'])
+          && data.keys().hasOnly(['displayName', 'handle', 'updatedAt'])
+          && data.displayName is string
+          && data.displayName.size() > 0
+          && data.displayName.size() <= 60
+          && data.handle is string
+          && (data.handle == '' || data.handle.matches('^[a-z][a-z0-9_]{2,19}$'))
+          && data.updatedAt == request.time;
+      }
+
+      allow get: if circleEligible()
+        && (request.auth.uid == uid
+          || (exists(circleContactPath(request.auth.uid, uid))
+            && neitherBlocked(request.auth.uid, uid)));
+      allow list: if false;
+      allow create, update: if validCircleProfileCard();
+      allow delete: if circleEligible() && request.auth.uid == uid;
+    }
+
     match /circleHandles/{handle} {
       function profileForOwner(ownerUid) {
         return exists(/databases/$(database)/documents/circleProfiles/$(ownerUid))

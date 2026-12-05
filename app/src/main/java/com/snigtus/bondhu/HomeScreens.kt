@@ -123,6 +123,15 @@ internal sealed interface HomeInboxEntry {
         override val title: String = group.name
         override val lastActivityMillis: Long = group.lastMessageAtMillis
     }
+
+    /** A Circle 1:1 chat, or an accepted Circle contact with no chat yet. Same key space as pushes. */
+    data class CircleDirectEntry(
+        val item: CircleHomeDirectItem,
+        override val title: String
+    ) : HomeInboxEntry {
+        override val key: String = "circle:${item.chatId}"
+        override val lastActivityMillis: Long = item.lastMessageAtMillis
+    }
 }
 
 internal fun buildHomeInboxEntries(
@@ -130,7 +139,10 @@ internal fun buildHomeInboxEntries(
     messagesByFriend: Map<String, List<ChatMessage>>,
     peopleConversations: List<SocialConversation>,
     pinnedConversationIds: Set<String> = emptySet(),
-    circleGroups: List<CircleGroup> = emptyList()
+    circleGroups: List<CircleGroup> = emptyList(),
+    circleDirectItems: List<CircleHomeDirectItem> = emptyList(),
+    circleDirectTitles: Map<String, String> = emptyMap(),
+    circleDirectFallbackTitle: String = "Circle friend"
 ): List<HomeInboxEntry> {
     val entries = buildList {
         friends.forEach { friend ->
@@ -146,6 +158,9 @@ internal fun buildHomeInboxEntries(
         circleGroups.forEach { group ->
             add(HomeInboxEntry.CircleGroupEntry(group))
         }
+        circleDirectItems.distinctBy { it.chatId }.forEach { item ->
+            add(HomeInboxEntry.CircleDirectEntry(item, circleDirectTitles[item.peerUid] ?: circleDirectFallbackTitle))
+        }
     }
     return entries.sortedWith(
         compareByDescending<HomeInboxEntry> { it.key in pinnedConversationIds }
@@ -158,14 +173,20 @@ internal fun buildHomeInboxEntries(
 internal fun buildCircleInboxEntries(
     conversations: List<SocialConversation>,
     pinnedConversationIds: Set<String> = emptySet(),
-    circleGroups: List<CircleGroup> = emptyList()
+    circleGroups: List<CircleGroup> = emptyList(),
+    circleDirectItems: List<CircleHomeDirectItem> = emptyList(),
+    circleDirectTitles: Map<String, String> = emptyMap(),
+    circleDirectFallbackTitle: String = "Circle friend"
 ): List<HomeInboxEntry> =
     buildHomeInboxEntries(
         friends = emptyList(),
         messagesByFriend = emptyMap(),
         peopleConversations = conversations,
         pinnedConversationIds = pinnedConversationIds,
-        circleGroups = circleGroups
+        circleGroups = circleGroups,
+        circleDirectItems = circleDirectItems,
+        circleDirectTitles = circleDirectTitles,
+        circleDirectFallbackTitle = circleDirectFallbackTitle
     )
 
 internal fun filterHomeInboxEntries(
@@ -182,7 +203,8 @@ internal fun filterHomeInboxEntries(
             HomeInboxFilter.ALL -> !isArchived
             HomeInboxFilter.AI_FRIENDS -> !isArchived && entry is HomeInboxEntry.AiFriend
             HomeInboxFilter.PEOPLE -> !isArchived
-                && (entry is HomeInboxEntry.Person || entry is HomeInboxEntry.CircleGroupEntry)
+                && (entry is HomeInboxEntry.Person || entry is HomeInboxEntry.CircleGroupEntry
+                    || entry is HomeInboxEntry.CircleDirectEntry)
             HomeInboxFilter.ARCHIVED -> isArchived
         }
         val matchesQuery = normalizedQuery.isBlank() || when (entry) {
@@ -193,6 +215,8 @@ internal fun filterHomeInboxEntries(
                 || entry.conversation.lastMessage.contains(normalizedQuery, ignoreCase = true)
             is HomeInboxEntry.CircleGroupEntry -> entry.group.name.contains(normalizedQuery, ignoreCase = true)
                 || entry.group.lastMessage.contains(normalizedQuery, ignoreCase = true)
+            is HomeInboxEntry.CircleDirectEntry -> entry.title.contains(normalizedQuery, ignoreCase = true)
+                || entry.item.lastMessage.contains(normalizedQuery, ignoreCase = true)
         }
         matchesFilter && matchesQuery
     }
@@ -242,7 +266,10 @@ internal fun HomeScreen(
     peopleEnabled: Boolean = true,
     showExplorePlus: Boolean = false,
     onOpenPremium: () -> Unit,
-    circleOnly: Boolean = false
+    circleOnly: Boolean = false,
+    circleDirectItems: List<CircleHomeDirectItem> = emptyList(),
+    circleDirectTitles: Map<String, String> = emptyMap(),
+    onOpenCircleDirect: (CircleHomeDirectItem) -> Unit = {}
 ) {
     if (shouldShowExploreDisabledState(exploreEnabled, circleOnly)) {
         Column(
@@ -267,7 +294,14 @@ internal fun HomeScreen(
     val canAddCustomFriend = isPremium || customFriendCount < MAX_CUSTOM_FRIENDS
     val canAddAnyFriend = isPremium || canAddCustomFriend || systemFriendCount < MAX_SYSTEM_FRIENDS
     val allInboxEntries = if (circleOnly) {
-        buildCircleInboxEntries(peopleConversations, pinnedConversationIds, circleGroups)
+        buildCircleInboxEntries(
+            peopleConversations,
+            pinnedConversationIds,
+            circleGroups,
+            circleDirectItems,
+            circleDirectTitles,
+            circlePeerFallbackLabel(language)
+        )
     } else {
         buildHomeInboxEntries(friends, messageMap, peopleConversations, pinnedConversationIds, circleGroups)
     }
@@ -523,7 +557,7 @@ internal fun HomeScreen(
             when (visibleFilter) {
                 HomeInboxFilter.ALL -> {
                     if (inboxEntries.isEmpty() && query.isNotBlank()
-                        && (friends.isNotEmpty() || peopleConversations.isNotEmpty() || circleGroups.isNotEmpty())
+                        && (friends.isNotEmpty() || peopleConversations.isNotEmpty() || circleGroups.isNotEmpty() || circleDirectItems.isNotEmpty())
                     ) {
                         item { NoChatsMatch(language) }
                     } else if (inboxEntries.isEmpty() && !peopleInboxLoading) {
@@ -577,6 +611,17 @@ internal fun HomeScreen(
                                     onToggleMuted = { onToggleConversationMuted(entry.key) },
                                     onToggleArchived = { onToggleConversationArchived(entry.key) }
                                 )
+                                is HomeInboxEntry.CircleDirectEntry -> CircleDirectInboxRow(
+                                    entry,
+                                    language,
+                                    onClick = { onOpenCircleDirect(entry.item) },
+                                    pinned = entry.key in pinnedConversationIds,
+                                    muted = entry.key in mutedConversationIds,
+                                    archived = entry.key in archivedConversationIds,
+                                    onTogglePinned = { onToggleConversationPinned(entry.key) },
+                                    onToggleMuted = { onToggleConversationMuted(entry.key) },
+                                    onToggleArchived = { onToggleConversationArchived(entry.key) }
+                                )
                             }
                         }
                     }
@@ -617,6 +662,7 @@ internal fun HomeScreen(
                 HomeInboxFilter.PEOPLE -> {
                     val visibleCircleEntries = inboxEntries.filter {
                         it is HomeInboxEntry.Person || it is HomeInboxEntry.CircleGroupEntry
+                            || it is HomeInboxEntry.CircleDirectEntry
                     }
                     if (visibleCircleEntries.isNotEmpty()) {
                         items(visibleCircleEntries, key = { it.key }) { entry ->
@@ -643,10 +689,21 @@ internal fun HomeScreen(
                                     onToggleMuted = { onToggleConversationMuted(entry.key) },
                                     onToggleArchived = { onToggleConversationArchived(entry.key) }
                                 )
+                                is HomeInboxEntry.CircleDirectEntry -> CircleDirectInboxRow(
+                                    entry,
+                                    language,
+                                    onClick = { onOpenCircleDirect(entry.item) },
+                                    pinned = entry.key in pinnedConversationIds,
+                                    muted = entry.key in mutedConversationIds,
+                                    archived = entry.key in archivedConversationIds,
+                                    onTogglePinned = { onToggleConversationPinned(entry.key) },
+                                    onToggleMuted = { onToggleConversationMuted(entry.key) },
+                                    onToggleArchived = { onToggleConversationArchived(entry.key) }
+                                )
                                 is HomeInboxEntry.AiFriend -> Unit
                             }
                         }
-                    } else if (query.isNotBlank() && (peopleConversations.isNotEmpty() || circleGroups.isNotEmpty())) {
+                    } else if (query.isNotBlank() && (peopleConversations.isNotEmpty() || circleGroups.isNotEmpty() || circleDirectItems.isNotEmpty())) {
                         item { NoChatsMatch(language) }
                     } else if (!peopleInboxLoading && peopleInboxError == null) {
                         item {
@@ -710,6 +767,17 @@ internal fun HomeScreen(
                                     entry.group,
                                     language,
                                     onClick = { onOpenCircleGroup(entry.group) },
+                                    pinned = entry.key in pinnedConversationIds,
+                                    muted = entry.key in mutedConversationIds,
+                                    archived = true,
+                                    onTogglePinned = { onToggleConversationPinned(entry.key) },
+                                    onToggleMuted = { onToggleConversationMuted(entry.key) },
+                                    onToggleArchived = { onToggleConversationArchived(entry.key) }
+                                )
+                                is HomeInboxEntry.CircleDirectEntry -> CircleDirectInboxRow(
+                                    entry,
+                                    language,
+                                    onClick = { onOpenCircleDirect(entry.item) },
                                     pinned = entry.key in pinnedConversationIds,
                                     muted = entry.key in mutedConversationIds,
                                     archived = true,
@@ -781,6 +849,84 @@ private fun PeopleInboxStatus(
 
                             AppLanguage.JAPANESE, AppLanguage.URDU -> if (circleOnly) JaUrCatalog.translate(language, "Open Circle") else JaUrCatalog.translate(language, "Open People")})
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CircleDirectInboxRow(
+    entry: HomeInboxEntry.CircleDirectEntry,
+    language: AppLanguage,
+    onClick: () -> Unit,
+    pinned: Boolean,
+    muted: Boolean,
+    archived: Boolean,
+    onTogglePinned: () -> Unit,
+    onToggleMuted: () -> Unit,
+    onToggleArchived: () -> Unit
+) {
+    var menuExpanded by remember(entry.key) { mutableStateOf(false) }
+    val preview = entry.item.lastMessage.ifBlank {
+        socialLabel(language, "Say hi 👋", "হাই বলুন 👋", "हाय कहें 👋")
+    }
+    val time = remember(entry.item.lastMessageAtMillis, language) {
+        if (entry.item.hasChat && entry.item.lastMessageAtMillis > 0L) {
+            circleMessageTimeLabel(
+                entry.item.lastMessageAtMillis,
+                System.currentTimeMillis(),
+                java.time.ZoneId.systemDefault(),
+                circleTimeLocale(language)
+            )
+        } else ""
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
+            .padding(start = 18.dp, end = 12.dp, top = 14.dp, bottom = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        CirclePeerAvatar(entry.title, 46.dp)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                (if (pinned) "📌 " else "") + entry.title,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+            )
+            Text(
+                (if (muted) "🔕 " else "") + preview,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (time.isNotBlank()) {
+            Text(time, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        }
+        Box {
+            IconButton(onClick = { menuExpanded = true }) {
+                Icon(Icons.Filled.MoreVert, contentDescription = conversationMenuLabel(language, ConversationMenuAction.PIN, pinned))
+            }
+            DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                listOf(
+                    ConversationMenuAction.PIN to onTogglePinned,
+                    ConversationMenuAction.MUTE to onToggleMuted,
+                    ConversationMenuAction.ARCHIVE to onToggleArchived
+                ).forEach { (action, callback) ->
+                    DropdownMenuItem(
+                        text = { Text(conversationMenuLabel(language, action, when (action) {
+                            ConversationMenuAction.PIN -> pinned
+                            ConversationMenuAction.MUTE -> muted
+                            ConversationMenuAction.ARCHIVE -> archived
+                        })) },
+                        onClick = {
+                            menuExpanded = false
+                            callback()
+                        }
+                    )
                 }
             }
         }

@@ -401,11 +401,20 @@ internal fun PeopleScreen(
             blockedIds = repository.blockedIds(uid)
             fatalError = ""
         } catch (error: Exception) {
-            fatalError = peopleFailureMessage(
-                error,
-                language,
-                socialLabel(language, "Could not load your profile.", "আপনার প্রোফাইল লোড করা যায়নি।", "आपकी प्रोफ़ाइल लोड नहीं हो सकी।")
-            )
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            if (circleMode) {
+                // The 18+ People profile isn't used by Circle. Its read needs a fresh 18+ claim, which
+                // Circle doesn't renew, so a failure here must not put an error banner on Circle tabs.
+                android.util.Log.w("PeopleScreen", "18+ profile unavailable in Circle mode.", error)
+                ownProfile = null
+                blockedIds = runCatching { repository.blockedIds(uid) }.getOrDefault(emptySet())
+            } else {
+                fatalError = peopleFailureMessage(
+                    error,
+                    language,
+                    socialLabel(language, "Could not load your profile.", "আপনার প্রোফাইল লোড করা যায়নি।", "आपकी प्रोफ़ाइल लोड नहीं हो सकी।")
+                )
+            }
         } finally {
             loadingProfile = false
         }
@@ -415,16 +424,16 @@ internal fun PeopleScreen(
         if (uid.isBlank() || teenCircle) return@LaunchedEffect
         val notificationsAllowed = ReplyNotifier.canNotify(context)
         callAlertsEnabled = store.peopleCallAlertsEnabled(notificationsAllowed) && notificationsAllowed
-        if (callAlertsEnabled) {
+        // These run every time the screen opens, so a failure is not the result of anything the
+        // person just did. They used to set the notice banner, which then sat on every tab
+        // (including Circle > Contacts) as "This action is unavailable…". Call tokens need the 18+
+        // claim, so they are skipped for Circle users without it, and load-time failures are logged.
+        if (callAlertsEnabled && (!circleMode || circleCohort == "adult")) {
             try {
                 repository.messagingToken(uid)
             } catch (error: Exception) {
-                notice = peopleFailureMessage(error, language, socialLabel(
-                    language,
-                    "Could not enable incoming call alerts on this device.",
-                    "এই ডিভাইসে ইনকামিং কলের সতর্কতা চালু করা যায়নি।",
-                    "इस डिवाइस पर इनकमिंग कॉल अलर्ट चालू नहीं हो सके।"
-                ))
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                android.util.Log.w("PeopleScreen", "Could not refresh the call alert token.", error)
             }
         }
         if (messageNotificationsEnabled) {
@@ -432,16 +441,19 @@ internal fun PeopleScreen(
                 try {
                     repository.peopleMessageMessagingToken(uid)
                 } catch (error: Exception) {
-                    notice = peopleFailureMessage(error, language, socialLabel(
-                        language,
-                        "Could not enable People message notifications on this device.",
-                        "এই ডিভাইসে People বার্তার নোটিফিকেশন চালু করা যায়নি।",
-                        "इस डिवाइस पर People संदेश सूचनाएँ चालू नहीं हो सकीं।"
-                    ))
+                    if (error is kotlinx.coroutines.CancellationException) throw error
+                    android.util.Log.w("PeopleScreen", "Could not refresh the message notification token.", error)
                 }
             } else {
                 removeMessageToken()
             }
+        }
+    }
+
+    LaunchedEffect(notice) {
+        if (notice.isNotBlank()) {
+            kotlinx.coroutines.delay(CIRCLE_NOTICE_VISIBLE_MILLIS)
+            notice = ""
         }
     }
 

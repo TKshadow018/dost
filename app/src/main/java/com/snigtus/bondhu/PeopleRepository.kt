@@ -225,12 +225,33 @@ internal fun circleContactFailureMessage(
 ): String {
     var cause: Throwable? = error
     while (cause != null) {
+        if (cause is CircleAlreadyConnectedException) {
+            return circleAlreadyConnectedMessage(language, cause.pending)
+        }
         if (cause is FirebaseFirestoreException && cause.code.name == "PERMISSION_DENIED") {
             return circleContactDeniedMessage(language)
         }
         cause = cause.cause
     }
     return peopleFailureMessage(error, language, fallback)
+}
+
+/** Thrown before writing when the person is already a contact, or a request to them is already waiting. */
+internal class CircleAlreadyConnectedException(val pending: Boolean) :
+    IllegalStateException(if (pending) "Request already sent." else "Already in your Circle.")
+
+internal fun circleAlreadyConnectedMessage(language: AppLanguage, pending: Boolean): String {
+    val english = if (pending) {
+        "Your request is already waiting for them to accept."
+    } else {
+        "You're already Circle contacts. Open Chats to message them."
+    }
+    return when (language) {
+        AppLanguage.BANGLA -> if (pending) "আপনার অনুরোধ ইতিমধ্যে তাদের গ্রহণের অপেক্ষায় আছে।" else "আপনারা ইতিমধ্যে Circle পরিচিতি। মেসেজ করতে চ্যাট খুলুন।"
+        AppLanguage.HINDI -> if (pending) "आपका अनुरोध पहले से उनके स्वीकार करने का इंतज़ार कर रहा है।" else "आप पहले से Circle संपर्क हैं। संदेश भेजने के लिए चैट खोलें।"
+        AppLanguage.ENGLISH -> english
+        AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, english)
+    }
 }
 
 internal fun circleContactDeniedMessage(language: AppLanguage): String = when (language) {
@@ -1864,6 +1885,47 @@ internal class PeopleRepository(context: Context) {
         database().collection(CIRCLE_INVITE_LINKS).document(token).delete().await()
     }
 
+    /**
+     * Publishes the name (and @handle, if claimed) that your Circle contacts see instead of your uid.
+     * Needs the circleProfileCards rules; until they are live this fails quietly and peers see a neutral label.
+     */
+    suspend fun publishCircleProfileCard(uid: String, displayName: String, handle: String) {
+        requireSignedIn(uid)
+        val name = sanitizeCircleDisplayName(displayName)
+        if (name.isBlank()) return
+        val normalizedHandle = normalizeCircleHandle(handle).takeIf(::isValidCircleHandle).orEmpty()
+        val cached = CircleProfileCardCache.get(uid)
+        if (cached != null && cached.displayName == name && cached.handle == normalizedHandle) return
+        database().collection(CIRCLE_PROFILE_CARDS).document(uid).set(
+            mapOf(
+                "displayName" to name,
+                "handle" to normalizedHandle,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+        CircleProfileCardCache.put(CircleProfileCard(uid, name, normalizedHandle))
+    }
+
+    /** A contact's card, or null when it is missing or not readable (older rules, removed contact, block). */
+    suspend fun circleProfileCard(uid: String, peerUid: String): CircleProfileCard? {
+        requireSignedIn(uid)
+        if (peerUid.isBlank()) return null
+        CircleProfileCardCache.get(peerUid)?.let { return it }
+        return try {
+            val snapshot = database().collection(CIRCLE_PROFILE_CARDS).document(peerUid).get().await()
+            if (!snapshot.exists()) return null
+            CircleProfileCard(
+                uid = peerUid,
+                displayName = sanitizeCircleDisplayName(snapshot.getString("displayName").orEmpty()),
+                handle = snapshot.getString("handle").orEmpty().takeIf(::isValidCircleHandle).orEmpty()
+            ).also(CircleProfileCardCache::put)
+        } catch (error: Exception) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            Log.w("PeopleRepository", "Circle profile card unavailable.", error)
+            null
+        }
+    }
+
     suspend fun lookupCircleHandle(uid: String, handle: String): String {
         requireSignedIn(uid)
         return callApiClient.lookupCircleHandle(uid, normalizeCircleHandle(handle))
@@ -1873,7 +1935,21 @@ internal class PeopleRepository(context: Context) {
         requireSignedIn(uid)
         require(uid != peerUid)
         ensureCirclePrivacyProfile(uid, ageCohort)
-        database().collection(CIRCLE_CONTACTS).document(peerUid).collection(CONTACTS).document(uid)
+        val database = database()
+        // Re-sending to someone you're already connected to used to fail the write and leave a
+        // "This action is unavailable" banner. Both reads are allowed for the signed-in user.
+        val own = runCatching {
+            database.collection(CIRCLE_CONTACTS).document(uid).collection(CONTACTS).document(peerUid).get().await()
+        }.getOrNull()
+        if (own?.getString("status") == "accepted") throw CircleAlreadyConnectedException(pending = false)
+        val outgoing = runCatching {
+            database.collection(CIRCLE_CONTACTS).document(peerUid).collection(CONTACTS).document(uid).get().await()
+        }.getOrNull()
+        when (outgoing?.getString("status")) {
+            "accepted" -> throw CircleAlreadyConnectedException(pending = false)
+            "pending" -> throw CircleAlreadyConnectedException(pending = true)
+        }
+        database.collection(CIRCLE_CONTACTS).document(peerUid).collection(CONTACTS).document(uid)
             .set(mapOf(
                 "status" to "pending",
                 "source" to "handle",
@@ -1920,6 +1996,12 @@ internal class PeopleRepository(context: Context) {
         check(invite.exists()) { "This invite link is invalid or has expired." }
         val ownerUid = invite.getString("ownerUid").orEmpty()
         val expiresAt = invite.getTimestamp("expiresAt")?.toDate()?.time ?: 0L
+        if (ownerUid.isNotBlank() && ownerUid != uid) {
+            val existing = runCatching {
+                database().collection(CIRCLE_CONTACTS).document(uid).collection(CONTACTS).document(ownerUid).get().await()
+            }.getOrNull()
+            if (existing?.getString("status") == "accepted") throw CircleAlreadyConnectedException(pending = false)
+        }
         check(ownerUid.isNotBlank() && ownerUid != uid && invite.getString("redeemedBy").isNullOrBlank()) {
             "This invite link has already been used or is invalid."
         }
@@ -2187,6 +2269,7 @@ internal class PeopleRepository(context: Context) {
         const val CIRCLE_CONTACTS = "circleContacts"
         const val CONTACTS = "contacts"
         const val CIRCLE_PROFILES = "circleProfiles"
+        const val CIRCLE_PROFILE_CARDS = "circleProfileCards"
         const val CIRCLE_HANDLES = "circleHandles"
         const val CIRCLE_INVITE_LINKS = "circleInviteLinks"
         const val CIRCLE_DIRECT_CHATS = "circleDirectChats"
@@ -2223,3 +2306,13 @@ private fun DocumentSnapshot.toCirclePrivacyProfile(uid: String, fallbackCohort:
         onlineVisibility = getString("onlineVisibility") ?: "nobody",
         photoVisibility = getString("photoVisibility") ?: "contacts"
     )
+
+/** Process-wide cache so the home list, contacts list and chat title don't re-read the same cards. */
+internal object CircleProfileCardCache {
+    private val cards = java.util.concurrent.ConcurrentHashMap<String, CircleProfileCard>()
+    fun get(uid: String): CircleProfileCard? = cards[uid]
+    fun put(card: CircleProfileCard) {
+        cards[card.uid] = card
+    }
+    fun clear() = cards.clear()
+}

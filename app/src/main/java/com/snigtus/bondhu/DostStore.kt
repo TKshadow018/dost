@@ -459,18 +459,19 @@ class DostStore(context: Context, requestedProfileNamespace: String? = null) {
                 .map { "people:$it" }
     fun archivedConversationIds(): Set<String> = conversationPreferenceIds("archived_conversation_ids")
     fun isConversationMuted(conversationKey: String): Boolean {
-        requireValidConversationKey(conversationKey)
+        // Readers never throw: a push for an unknown key must not crash the messaging service.
+        if (!isValidConversationPreferenceKey(conversationKey)) return false
         if (conversationKey in mutedConversationIds()) return true
         return conversationKey.startsWith("people:")
             && conversationKey.removePrefix("people:") in
             preferences.getStringSet("muted_people_chat_ids", emptySet()).orEmpty()
     }
     fun isConversationArchived(conversationKey: String): Boolean {
-        requireValidConversationKey(conversationKey)
+        if (!isValidConversationPreferenceKey(conversationKey)) return false
         return conversationKey in archivedConversationIds()
     }
     fun isConversationPinned(conversationKey: String): Boolean {
-        requireValidConversationKey(conversationKey)
+        if (!isValidConversationPreferenceKey(conversationKey)) return false
         return conversationKey in pinnedConversationIds()
     }
     fun setConversationPinned(conversationKey: String, pinned: Boolean) {
@@ -518,8 +519,6 @@ class DostStore(context: Context, requestedProfileNamespace: String? = null) {
     private fun requireValidConversationKey(conversationKey: String) {
         require(isValidConversationPreferenceKey(conversationKey)) { "Invalid conversation preference key." }
     }
-    private fun isValidConversationPreferenceKey(conversationKey: String): Boolean =
-        conversationKey.matches(Regex("(ai|people):[A-Za-z0-9_-]{1,128}"))
     internal fun peopleProfileDraft(): PeopleProfileDraft = PeopleProfileDraft(
         country = preferences.getString("people_profile_country", "") ?: "",
         bio = preferences.getString("people_profile_bio", "") ?: "",
@@ -1906,3 +1905,12 @@ class DostStore(context: Context, requestedProfileNamespace: String? = null) {
         const val MAX_BACKUP_IMAGE_BASE64_LENGTH = 500_000
     }
 }
+
+/**
+ * Keys for per-conversation preferences (pin, mute, archive). `ai:` AI friends, `people:` 18+ People chats,
+ * `circle:` Circle groups and Circle 1:1 chats (both use their Firestore document id).
+ */
+internal val CONVERSATION_PREFERENCE_KEY_PATTERN = Regex("(ai|people|circle):[A-Za-z0-9_-]{1,128}")
+
+internal fun isValidConversationPreferenceKey(conversationKey: String): Boolean =
+    conversationKey.matches(CONVERSATION_PREFERENCE_KEY_PATTERN)

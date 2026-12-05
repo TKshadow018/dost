@@ -614,6 +614,7 @@ function dost_account_delete_firestore_data($projectId, $serviceToken, $uid)
         'circleProfiles/' . $uid,
         'circlePresence/' . $uid,
         'circleProfilePhotos/' . $uid,
+        'circleProfileCards/' . $uid,
         'circleContacts/' . $uid,
         'peopleCallTokens/' . $uid,
         'peopleMessageTokens/' . $uid,
