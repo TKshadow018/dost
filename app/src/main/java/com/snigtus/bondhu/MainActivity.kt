@@ -10,6 +10,8 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
+import android.widget.Toast
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -262,6 +264,8 @@ fun DostApp(
     var selectedPeopleConversation by remember { mutableStateOf<SocialConversation?>(null) }
     var selectedCircleGroup by remember { mutableStateOf<CircleGroup?>(null) }
     var peopleInboxGroups by remember { mutableStateOf(emptyList<CircleGroup>()) }
+    var homeCircleDirectChats by remember { mutableStateOf(emptyList<CircleDirectChat>()) }
+    var homeCircleContacts by remember { mutableStateOf(emptyList<CircleContact>()) }
     var peopleInboxLoading by remember { mutableStateOf(false) }
     var peopleInboxError by remember { mutableStateOf<String?>(null) }
     var peopleInboxRefreshKey by remember { mutableIntStateOf(0) }
@@ -542,6 +546,8 @@ fun DostApp(
         mutedConversationIds = store.mutedConversationIds()
         archivedConversationIds = store.archivedConversationIds()
         peopleInboxGroups = emptyList()
+        homeCircleDirectChats = emptyList()
+        homeCircleContacts = emptyList()
         selectedCircleGroup = null
     }
 
@@ -590,6 +596,40 @@ fun DostApp(
                 null
             }
             onDispose { registration?.remove() }
+        }
+    }
+
+    // Friend Circle home: live 1:1 chats and accepted contacts, so the Chats tab is never empty while
+    // you have a Circle friend. Errors here are quiet (the groups status row already reports access
+    // problems); the list just stays as it was.
+    DisposableEffect(screen, selectedMainTab, activeFirebaseUid, circleCohortReady, peopleInboxRefreshKey) {
+        if (screen != AppScreen.HOME || selectedMainTab != MainTab.CHATS || !BuildConfig.DOST_PEOPLE_ENABLED
+            || activeFirebaseUid.isBlank() || !circleCohortReady
+        ) {
+            onDispose { }
+        } else {
+            val repository = PeopleRepository(context)
+            val registrations = try {
+                listOf(
+                    repository.listenCircleDirectChats(
+                        activeFirebaseUid,
+                        { Log.w("MainActivity", "Circle chats listener failed.", it) }
+                    ) { homeCircleDirectChats = it },
+                    repository.listenCircleContacts(
+                        activeFirebaseUid,
+                        { Log.w("MainActivity", "Circle contacts listener failed.", it) }
+                    ) { homeCircleContacts = it }
+                )
+            } catch (error: Exception) {
+                Log.w("MainActivity", "Could not listen for Circle chats.", error)
+                emptyList()
+            }
+            onDispose { registrations.forEach { it.remove() } }
+        }
+    }
+    LaunchedEffect(activeFirebaseUid, circleCohortReady) {
+        if (activeFirebaseUid.isNotBlank() && circleCohortReady && BuildConfig.DOST_PEOPLE_ENABLED) {
+            publishOwnCircleProfileCard(PeopleRepository(context), activeFirebaseUid, store)
         }
     }
 
@@ -1439,7 +1479,13 @@ fun DostApp(
             onSelectTab = { if (exploreEnabled || it != MainTab.DISCOVER) selectedMainTab = it }
         ) {
             when (selectedMainTab) {
-                MainTab.CHATS -> HomeScreen(
+                MainTab.CHATS -> {
+                val circleDirectItems = remember(activeFirebaseUid, homeCircleDirectChats, homeCircleContacts) {
+                    buildCircleHomeDirectItems(activeFirebaseUid, homeCircleDirectChats, homeCircleContacts)
+                }
+                val circlePeerCards = rememberCirclePeerCards(activeFirebaseUid, circleDirectItems.map { it.peerUid })
+                val circleFallback = circlePeerFallbackLabel(language)
+                HomeScreen(
                     language = language,
                     exploreEnabled = exploreEnabled,
                     onManageModes = {
@@ -1535,8 +1581,37 @@ fun DostApp(
                     peopleEnabled = BuildConfig.DOST_PEOPLE_ENABLED && circleCohortReady,
                     showExplorePlus = canUseExplorePlus,
                     onOpenPremium = ::openExplorePlus,
-                    circleOnly = true
+                    circleOnly = true,
+                    circleDirectItems = circleDirectItems,
+                    circleDirectTitles = circleDirectItems.associate { it.peerUid to circlePeerLabel(circlePeerCards[it.peerUid], circleFallback) },
+                    onOpenCircleDirect = { item ->
+                        fun openDirect(chat: CircleDirectChat) {
+                            selectedCircleDirectChat = chat
+                            circleDirectReturnScreen = AppScreen.HOME
+                            peopleCircleMode = true
+                            screen = AppScreen.CIRCLE_DIRECT_CHAT
+                        }
+                        if (item.hasChat) {
+                            openDirect(item.toDirectChat())
+                        } else {
+                            // A contact without a chat yet: create the chat first, like the Contacts screen does.
+                            scope.launch {
+                                try {
+                                    openDirect(PeopleRepository(context).openCircleDirectChat(activeFirebaseUid, item.peerUid))
+                                } catch (error: CancellationException) {
+                                    throw error
+                                } catch (error: Exception) {
+                                    Toast.makeText(
+                                        context,
+                                        peopleFailureMessage(error, language, socialLabel(language, "Could not open that chat.", "চ্যাট খোলা যায়নি।", "चैट नहीं खुल सकी।")),
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            }
+                        }
+                    }
                 )
+                }
                 MainTab.DISCOVER -> if (exploreEnabled) DiscoverHomeScreen(
                     language = language,
                     peopleEnabled = canUsePeopleDiscovery,

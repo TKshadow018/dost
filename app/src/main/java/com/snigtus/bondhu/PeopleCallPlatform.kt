@@ -391,7 +391,12 @@ class PeopleCallMessagingService : FirebaseMessagingService() {
         }
         val uid = FirebaseAuthRepository(applicationContext).currentAccount?.uid
         if (uid != recipientUid) return
-        PeopleMessageNotifications.show(applicationContext, chatId, circleGroup)
+        try {
+            PeopleMessageNotifications.show(applicationContext, chatId, circleGroup)
+        } catch (error: RuntimeException) {
+            // A bad payload or local preference must never crash the FCM service.
+            Log.w(TAG, "Could not show a People message notification.", error)
+        }
     }
 
     private companion object {

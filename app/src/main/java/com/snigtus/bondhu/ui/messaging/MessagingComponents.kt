@@ -231,7 +231,8 @@ internal fun MessageComposerView(
     onDraftChange: (String) -> Unit,
     onAttachImage: () -> Unit,
     onRemoveImage: () -> Unit,
-    onSend: () -> Unit
+    onSend: () -> Unit,
+    showAttachButton: Boolean = true
 ) {
     val preset = LocalDostThemePreset.current
     val tokens = messagingThemeTokens(preset)
@@ -263,7 +264,7 @@ internal fun MessageComposerView(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(
+                if (showAttachButton) IconButton(
                     onClick = onAttachImage,
                     enabled = presentation.enabled,
                     modifier = Modifier.size(48.dp).clip(CircleShape).background(tokens.composerFieldBackground)
