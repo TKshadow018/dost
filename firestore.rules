@@ -1015,7 +1015,14 @@ service cloud.firestore {
 
       allow create: if validCircleDirectCreate();
       // Members can read and write an existing chat whatever their age groups are.
-      allow get: if circleDirectHistoryReader();
+      // The app reads the chat before creating it (openCircleDirectChat), so a get of a chat that
+      // doesn't exist yet must be allowed for the two people whose uids make up its id. Without
+      // this, resource is null and the read fails with PERMISSION_DENIED, so the chat is never
+      // created. Nothing is revealed: the document doesn't exist.
+      allow get: if (resource == null
+          && circleEligible()
+          && request.auth.uid in chatId.split('_'))
+        || (resource != null && circleDirectHistoryReader());
       allow list: if circleEligible()
         && request.auth.uid in resource.data.members;
       allow update: if circleDirectCanAccess() && validCircleDirectSummaryUpdate();
