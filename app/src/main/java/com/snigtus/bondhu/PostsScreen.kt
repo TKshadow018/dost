@@ -129,6 +129,9 @@ internal fun PostsScreen(
     var filter by rememberSaveable { mutableStateOf(PostsFeedFilter.ALL) }
     var refreshKey by remember { mutableStateOf(0) }
     var posts by remember { mutableStateOf(emptyList<PostItem>()) }
+    var eligibility by remember(uid) {
+        mutableStateOf(PostsEligibility(canUsePosts = false, canUsePublic = false))
+    }
     var cursors by remember(filter, refreshKey) { mutableStateOf(PostsFeedCursors()) }
     var hasMore by remember { mutableStateOf(false) }
     var mutedAuthors by remember { mutableStateOf(emptySet<String>()) }
@@ -142,6 +145,7 @@ internal fun PostsScreen(
     LaunchedEffect(uid, filter, refreshKey) {
         if (uid.isBlank()) {
             posts = emptyList()
+            eligibility = PostsEligibility(canUsePosts = false, canUsePublic = false)
             hasMore = false
             errorMessage = postsText(language, "Sign in with Firebase to use Posts.")
             return@LaunchedEffect
@@ -151,6 +155,20 @@ internal fun PostsScreen(
         cursors = PostsFeedCursors()
         errorMessage = null
         try {
+            val currentEligibility = repository.eligibility(uid)
+            eligibility = currentEligibility
+            if (!currentEligibility.canUsePosts) {
+                posts = emptyList()
+                errorMessage = postsText(
+                    language,
+                    "Complete age setup before using Posts. Teens can post in Circle; Public is limited to eligible adults."
+                )
+                return@LaunchedEffect
+            }
+            if (filter == PostsFeedFilter.PUBLIC && !currentEligibility.canUsePublic) {
+                filter = PostsFeedFilter.CIRCLE
+                return@LaunchedEffect
+            }
             val page = repository.feed(uid, filter)
             val loadedMutes = repository.mutedAuthors(uid)
             posts = page.posts
@@ -167,7 +185,7 @@ internal fun PostsScreen(
         }
     }
     fun loadMore() {
-        if (uid.isBlank() || !hasMore || loading || loadingMore) return
+        if (uid.isBlank() || !eligibility.canUsePosts || !hasMore || loading || loadingMore) return
         loadingMore = true
         scope.launch {
             try {
@@ -215,7 +233,7 @@ internal fun PostsScreen(
                     containerColor = theme.actionBackground,
                     contentColor = theme.actionContent
                 ),
-                enabled = uid.isNotBlank(),
+                enabled = uid.isNotBlank() && eligibility.canUsePosts,
                 onClick = { creatingPost = true }
             ) {
                 Icon(Icons.Filled.Add, contentDescription = null)
@@ -247,16 +265,18 @@ internal fun PostsScreen(
                 ),
                 label = { Text(postsText(language, "Circle")) }
             )
-            FilterChip(
-                selected = filter == PostsFeedFilter.PUBLIC,
-                onClick = { filter = PostsFeedFilter.PUBLIC },
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = theme.selectedFilterBackground,
-                    selectedLabelColor = theme.selectedFilterContent,
-                    labelColor = theme.headerContent
-                ),
-                label = { Text(postsText(language, "Public")) }
-            )
+            if (eligibility.canUsePublic) {
+                FilterChip(
+                    selected = filter == PostsFeedFilter.PUBLIC,
+                    onClick = { filter = PostsFeedFilter.PUBLIC },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = theme.selectedFilterBackground,
+                        selectedLabelColor = theme.selectedFilterContent,
+                        labelColor = theme.headerContent
+                    ),
+                    label = { Text(postsText(language, "Public")) }
+                )
+            }
         }
         noticeMessage?.let { notice ->
             Text(
@@ -353,6 +373,7 @@ internal fun PostsScreen(
             uid = uid,
             language = language,
             repository = repository,
+            allowPublicAudience = eligibility.canUsePublic,
             onDismiss = { creatingPost = false },
             onPublished = {
                 creatingPost = false
@@ -365,6 +386,7 @@ internal fun PostsScreen(
             uid = uid,
             language = language,
             repository = repository,
+            allowPublicAudience = eligibility.canUsePublic,
             editingPost = post,
             onDismiss = { editingPost = null },
             onPublished = {
@@ -1135,6 +1157,7 @@ private fun PostsComposerDialog(
     uid: String,
     language: AppLanguage,
     repository: PostsRepository,
+    allowPublicAudience: Boolean,
     onDismiss: () -> Unit,
     onPublished: () -> Unit,
     editingPost: PostItem? = null
@@ -1161,10 +1184,27 @@ private fun PostsComposerDialog(
     val latestDraftLoaded by rememberUpdatedState(draftLoaded)
     val latestBusy by rememberUpdatedState(busy)
 
-    LaunchedEffect(uid, editingPost?.id) {
+    LaunchedEffect(uid, editingPost?.id, allowPublicAudience) {
         if (editingPost == null && draftStore != null) {
             try {
-                draft = withContext(Dispatchers.IO) { draftStore.load() }
+                val savedDraft = withContext(Dispatchers.IO) { draftStore.load() }
+                draft = if (!allowPublicAudience
+                    && savedDraft.audience == PostsAudience.PUBLIC
+                    && savedDraft.serverPostId == null
+                ) {
+                    savedDraft.copy(audience = PostsAudience.CIRCLE)
+                } else {
+                    savedDraft
+                }
+                if (!allowPublicAudience
+                    && savedDraft.audience == PostsAudience.PUBLIC
+                    && savedDraft.serverPostId != null
+                ) {
+                    error = postsText(
+                        language,
+                        "A saved Public draft can only be continued by an adult-eligible account."
+                    )
+                }
             } catch (errorValue: CancellationException) {
                 throw errorValue
             } catch (errorValue: IOException) {
@@ -1506,23 +1546,29 @@ private fun PostsComposerDialog(
                                 ),
                                 label = { Text(postsText(language, "Circle")) }
                             )
-                            FilterChip(
-                                selected = draft.audience == PostsAudience.PUBLIC,
-                                enabled = draft.serverPostId == null && !busy,
-                                onClick = { draft = draft.copy(audience = PostsAudience.PUBLIC) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = theme.selectedFilterBackground,
-                                    selectedLabelColor = theme.selectedFilterContent,
-                                    labelColor = theme.headerContent
-                                ),
-                                label = { Text(postsText(language, "Public")) }
-                            )
+                            if (allowPublicAudience) {
+                                FilterChip(
+                                    selected = draft.audience == PostsAudience.PUBLIC,
+                                    enabled = draft.serverPostId == null && !busy,
+                                    onClick = { draft = draft.copy(audience = PostsAudience.PUBLIC) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = theme.selectedFilterBackground,
+                                        selectedLabelColor = theme.selectedFilterContent,
+                                        labelColor = theme.headerContent
+                                    ),
+                                    label = { Text(postsText(language, "Public")) }
+                                )
+                            }
                         }
                         Text(
                             if (draft.audience == PostsAudience.CIRCLE) {
-                                postsText(language, "Visible to your accepted Circle contacts.")
+                                if (allowPublicAudience) {
+                                    postsText(language, "Visible to your accepted Circle contacts.")
+                                } else {
+                                    postsText(language, "Public posts require current adult eligibility.")
+                                }
                             } else {
-                                postsText(language, "Visible to signed-in Dost users. Only your public profile name is shown.")
+                                postsText(language, "Visible to eligible adults; only your public profile name is shown.")
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = theme.secondaryText

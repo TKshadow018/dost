@@ -272,6 +272,9 @@ if (!is_array($identity) || ($identity['status'] ?? 503) !== 200
         : 'Posts are temporarily unavailable.';
     dost_posts_feed_respond($status, array('error' => $message));
 }
+if (($identity['can_use_posts'] ?? false) !== true) {
+    dost_posts_feed_respond(403, array('error' => 'Complete age setup before using Posts.'));
+}
 if (!isset($_SERVER['REQUEST_METHOD']) || $_SERVER['REQUEST_METHOD'] !== 'GET') {
     header('Allow: GET');
     dost_posts_feed_respond(405, array('error' => 'GET requests only.'));
@@ -279,6 +282,9 @@ if (!isset($_SERVER['REQUEST_METHOD']) || $_SERVER['REQUEST_METHOD'] !== 'GET') 
 $filter = isset($_GET['filter']) && is_string($_GET['filter']) ? $_GET['filter'] : 'all';
 if (!in_array($filter, array('all', 'circle', 'public'), true)) {
     dost_posts_feed_respond(400, array('error' => 'Choose a valid feed filter.'));
+}
+if ($filter === 'public' && ($identity['can_use_public'] ?? false) !== true) {
+    dost_posts_feed_respond(403, array('error' => 'Public posts require current adult eligibility.'));
 }
 $projectId = dost_posts_setting('DOST_FIREBASE_PROJECT_ID', 'firebase_project_id', $config);
 $serviceToken = dost_posts_service_token($config);
@@ -288,7 +294,9 @@ if ($projectId === '' || !is_string($serviceToken)) {
 }
 
 $uid = $identity['uid'];
-$filters = $filter === 'all' ? array('public', 'circle') : array($filter);
+$filters = $filter === 'all'
+    ? (($identity['can_use_public'] ?? false) === true ? array('public', 'circle') : array('circle'))
+    : array($filter);
 $sourcePages = array();
 foreach ($filters as $audienceFilter) {
     $cursor = dost_posts_feed_request_cursor($audienceFilter);
@@ -322,7 +330,7 @@ if ($relationships === false) {
 }
 $posts = array();
 foreach ($documents as $document) {
-    if (!dost_posts_feed_accessible($projectId, $serviceToken, $uid, $document, $relationships)) {
+    if (!dost_posts_feed_accessible($projectId, $serviceToken, $uid, $document, $relationships, $identity)) {
         continue;
     }
     $post = dost_posts_feed_to_api($document);

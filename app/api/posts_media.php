@@ -226,6 +226,9 @@ if ($method === 'POST' && $action === 'publish') {
     if ($authorUid !== $uid || $postStatus !== 'uploading') {
         dost_posts_media_respond(403, array('error' => 'This post cannot be published by this account.'));
     }
+    if (!dost_posts_audience_allowed($identity, $postFields['audience'] ?? '')) {
+        dost_posts_media_respond(403, array('error' => 'This account cannot publish to this audience.'));
+    }
     $media = dost_posts_media_entries($post);
     $fields = dost_posts_document_fields($post);
     $totalBytes = $fields['totalMediaBytes'] ?? null;
@@ -291,6 +294,9 @@ if ($method === 'POST' && $action === 'publish') {
 if ($method === 'PUT' || ($method === 'POST' && $action === 'upload')) {
     if ($authorUid !== $uid || $postStatus !== 'uploading') {
         dost_posts_media_respond(403, array('error' => 'Only the author can upload to this draft.'));
+    }
+    if (!dost_posts_audience_allowed($identity, $postFields['audience'] ?? '')) {
+        dost_posts_media_respond(403, array('error' => 'This account cannot publish to this audience.'));
     }
     $postMedia = dost_posts_media_entries($post);
     $postMediaBytes = $postFields['totalMediaBytes'] ?? null;
@@ -407,7 +413,7 @@ if ($method === 'PUT' || ($method === 'POST' && $action === 'upload')) {
 }
 
 if ($method === 'GET' || $method === 'HEAD') {
-    $access = dost_posts_can_access($projectId, $serviceToken, $uid, $post);
+    $access = dost_posts_can_access($projectId, $serviceToken, $uid, $post, $identity);
     if ($access === null) {
         dost_posts_media_respond(503, array('error' => 'Could not verify access to this post.'));
     }

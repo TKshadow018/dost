@@ -59,6 +59,25 @@ internal data class PostItem(
     val media: List<PostMediaRef>
 )
 
+internal data class PostsEligibility(
+    val canUsePosts: Boolean,
+    val canUsePublic: Boolean
+)
+
+internal fun postsEligibility(
+    ageCohort: String?,
+    adultEligible: Boolean,
+    adultEligibleUntilSeconds: Long?,
+    nowSeconds: Long
+): PostsEligibility {
+    val canUsePosts = ageCohort == "teen" || ageCohort == "adult"
+    val canUsePublic = ageCohort == "adult"
+        && adultEligible
+        && adultEligibleUntilSeconds != null
+        && adultEligibleUntilSeconds > nowSeconds
+    return PostsEligibility(canUsePosts, canUsePublic)
+}
+
 internal fun sortPostsNewestFirst(posts: List<PostItem>): List<PostItem> =
     posts.sortedWith(compareByDescending<PostItem> { Instant.parse(it.createdAt) }.thenByDescending { it.id })
 
@@ -706,6 +725,23 @@ internal class PostsRepository(context: Context) {
         }
     }
 
+    suspend fun eligibility(uid: String): PostsEligibility {
+        requireSignedIn(uid)
+        val user = app?.let { FirebaseAuth.getInstance(it).currentUser }
+            ?: throw IOException("Sign in again to use Posts.")
+        if (user.uid != uid) throw IOException("Sign in again to use Posts.")
+        fun result(claims: Map<String, Any>): PostsEligibility =
+            postsEligibility(
+                ageCohort = claims["dostAgeCohort"] as? String,
+                adultEligible = claims["dostAgeEligible"] == true,
+                adultEligibleUntilSeconds = (claims["dostAgeEligibleUntil"] as? Number)?.toLong(),
+                nowSeconds = System.currentTimeMillis() / 1000L
+            )
+
+        val current = result(user.getIdToken(false).await().claims)
+        return if (current.canUsePublic) current else result(user.getIdToken(true).await().claims)
+    }
+
     suspend fun feed(
         uid: String,
         filter: PostsFeedFilter,
@@ -717,6 +753,13 @@ internal class PostsRepository(context: Context) {
 
     suspend fun publishDraft(uid: String, draft: LocalPostsDraft): String {
         requireSignedIn(uid)
+        val access = eligibility(uid)
+        require(access.canUsePosts) {
+            "Complete age setup before using Posts."
+        }
+        require(draft.audience != PostsAudience.PUBLIC || access.canUsePublic) {
+            "Public posts require current adult eligibility."
+        }
         require(draft.text.length <= POSTS_TEXT_MAX_CHARS)
         val totalBytes = draft.media.sumOf { it.sizeBytes }
         require(totalBytes <= POSTS_TOTAL_MEDIA_MAX_BYTES) {
@@ -994,6 +1037,7 @@ internal class PostsRepository(context: Context) {
             "targetUid" to post.authorUid,
             "postId" to post.id,
             "reason" to trimmed,
+            "status" to "open",
             "createdAt" to FieldValue.serverTimestamp()
         )).await()
     }

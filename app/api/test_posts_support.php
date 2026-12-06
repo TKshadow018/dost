@@ -40,6 +40,31 @@ dost_posts_test_assert(
     DOST_POSTS_USER_MEDIA_QUOTA_BYTES === 1073741824,
     'The active media quota must be 1 GiB per account.'
 );
+$teenAccess = dost_posts_age_access(array('dostAgeCohort' => 'teen'), 100);
+$adultAccess = dost_posts_age_access(array(
+    'dostAgeCohort' => 'adult',
+    'dostAgeEligible' => true,
+    'dostAgeEligibleUntil' => 101
+), 100);
+$expiredAdultAccess = dost_posts_age_access(array(
+    'dostAgeCohort' => 'adult',
+    'dostAgeEligible' => true,
+    'dostAgeEligibleUntil' => 100
+), 100);
+$unverifiedAccess = dost_posts_age_access(array(), 100);
+dost_posts_test_assert(
+    $teenAccess['can_use_posts'] && !$teenAccess['can_use_public']
+    && $adultAccess['can_use_posts'] && $adultAccess['can_use_public']
+    && $expiredAdultAccess['can_use_posts'] && !$expiredAdultAccess['can_use_public']
+    && !$unverifiedAccess['can_use_posts'] && !$unverifiedAccess['can_use_public'],
+    'Only age-cohort verified users may use Posts, and Public requires an active adult claim.'
+);
+dost_posts_test_assert(
+    dost_posts_audience_allowed($teenAccess, 'circle')
+    && !dost_posts_audience_allowed($teenAccess, 'public')
+    && !dost_posts_audience_allowed($unverifiedAccess, 'circle'),
+    'Audience checks must allow teen Circle posts only and deny unverified accounts.'
+);
 dost_posts_test_assert(
     dost_posts_valid_timestamp('2026-12-06T10:15:30.123456789Z')
     && !dost_posts_valid_timestamp('2026-12-06 10:15:30'),

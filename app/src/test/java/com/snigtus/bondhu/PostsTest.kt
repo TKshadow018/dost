@@ -6,6 +6,26 @@ import org.junit.Test
 
 class PostsTest {
     @Test
+    fun postEligibilityRestrictsPublicToAdultsWithAnActiveClaim() {
+        assertEquals(
+            PostsEligibility(canUsePosts = true, canUsePublic = false),
+            postsEligibility("teen", false, null, nowSeconds = 100L)
+        )
+        assertEquals(
+            PostsEligibility(canUsePosts = true, canUsePublic = false),
+            postsEligibility("adult", true, 100L, nowSeconds = 100L)
+        )
+        assertEquals(
+            PostsEligibility(canUsePosts = true, canUsePublic = true),
+            postsEligibility("adult", true, 101L, nowSeconds = 100L)
+        )
+        assertEquals(
+            PostsEligibility(canUsePosts = false, canUsePublic = false),
+            postsEligibility(null, true, 101L, nowSeconds = 100L)
+        )
+    }
+
+    @Test
     fun newestFirstHandlesFractionalTimestampsAndNanosecondTies() {
         fun post(id: String, timestamp: String) = PostItem(
             id, "author", "Author", PostsAudience.PUBLIC, "", timestamp, 0, emptyList()

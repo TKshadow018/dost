@@ -32,6 +32,35 @@ function dost_posts_setting($environmentKey, $configKey, $config)
         : '';
 }
 
+function dost_posts_age_access($claims, $now)
+{
+    $claims = is_array($claims) ? $claims : array();
+    $cohort = isset($claims['dostAgeCohort']) && is_string($claims['dostAgeCohort'])
+        ? $claims['dostAgeCohort']
+        : 'unverified';
+    $expiry = $claims['dostAgeEligibleUntil'] ?? null;
+    $adultEligible = $cohort === 'adult'
+        && ($claims['dostAgeEligible'] ?? false) === true
+        && (is_int($expiry) || is_float($expiry))
+        && $expiry > $now;
+    return array(
+        'age_cohort' => $cohort,
+        'can_use_posts' => in_array($cohort, array('teen', 'adult'), true),
+        'can_use_public' => $adultEligible
+    );
+}
+
+function dost_posts_audience_allowed($identity, $audience)
+{
+    if (!is_array($identity) || ($identity['can_use_posts'] ?? false) !== true) {
+        return false;
+    }
+    if ($audience === 'circle') {
+        return true;
+    }
+    return $audience === 'public' && ($identity['can_use_public'] ?? false) === true;
+}
+
 function dost_posts_authorize($authorization, $config, $now)
 {
     if (!is_string($authorization)
@@ -79,14 +108,30 @@ function dost_posts_authorize($authorization, $config, $now)
     if ($account === false || $account['status'] !== 200) {
         return array('status' => 503, 'error' => 'Firebase identity verification is unavailable.');
     }
-    if (!isset($account['body']['users'][0]['localId'])
-        || !is_string($account['body']['users'][0]['localId'])
-        || !hash_equals($uid, $account['body']['users'][0]['localId'])
-        || ($account['body']['users'][0]['disabled'] ?? false) === true
+    $accountUser = $account['body']['users'][0] ?? null;
+    if (!is_array($accountUser)
+        || !isset($accountUser['localId'])
+        || !is_string($accountUser['localId'])
+        || !hash_equals($uid, $accountUser['localId'])
+        || ($accountUser['disabled'] ?? false) === true
     ) {
         return array('status' => 401, 'error' => 'Sign in again to use Posts.');
     }
-    return array('status' => 200, 'uid' => $uid);
+    $claims = array();
+    if (isset($accountUser['customAttributes'])) {
+        if (!is_string($accountUser['customAttributes'])) {
+            return array('status' => 503, 'error' => 'Firebase age verification is unavailable.');
+        }
+        $decodedClaims = json_decode($accountUser['customAttributes'], true);
+        if (!is_array($decodedClaims)) {
+            return array('status' => 503, 'error' => 'Firebase age verification is unavailable.');
+        }
+        $claims = $decodedClaims;
+    }
+    return array_merge(
+        array('status' => 200, 'uid' => $uid),
+        dost_posts_age_access($claims, $now)
+    );
 }
 
 function dost_posts_authorization_header($server)
@@ -553,7 +598,7 @@ function dost_posts_mutual_circle_access($projectId, $serviceToken, $firstUid, $
         && $secondProfileFields['uid'] === $secondUid;
 }
 
-function dost_posts_can_access($projectId, $serviceToken, $uid, $document)
+function dost_posts_can_access($projectId, $serviceToken, $uid, $document, $identity)
 {
     $fields = dost_posts_document_fields($document);
     if (!isset($fields['authorUid'], $fields['audience'], $fields['status'])
@@ -561,6 +606,9 @@ function dost_posts_can_access($projectId, $serviceToken, $uid, $document)
         || !is_string($fields['audience'])
         || !is_string($fields['status'])
     ) {
+        return false;
+    }
+    if (!dost_posts_audience_allowed($identity, $fields['audience'])) {
         return false;
     }
     $authorUid = $fields['authorUid'];
@@ -676,7 +724,7 @@ function dost_posts_batch_get($projectId, $serviceToken, $paths)
     return $documents;
 }
 
-function dost_posts_feed_accessible($projectId, $serviceToken, $uid, $document, $relatedDocuments)
+function dost_posts_feed_accessible($projectId, $serviceToken, $uid, $document, $relatedDocuments, $identity)
 {
     $fields = dost_posts_document_fields($document);
     $authorUid = $fields['authorUid'] ?? '';
@@ -686,6 +734,7 @@ function dost_posts_feed_accessible($projectId, $serviceToken, $uid, $document, 
     }
     if (preg_match('/\A[A-Za-z0-9:_-]{1,128}\z/', $authorUid) !== 1
         || !in_array($audience, array('circle', 'public'), true)
+        || !dost_posts_audience_allowed($identity, $audience)
     ) {
         return false;
     }

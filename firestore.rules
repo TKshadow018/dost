@@ -92,16 +92,31 @@ service cloud.firestore {
       return /databases/$(database)/documents/posts/$(postId);
     }
 
+    function postsCircleEligible() {
+      return signedIn()
+        && request.auth.token.get('dostAgeCohort', '') in ['teen', 'adult'];
+    }
+
+    function postsAudienceAllowed(audience) {
+      return audience == 'circle'
+        ? postsCircleEligible()
+        : audience == 'public' && ageEligible();
+    }
+
     function postReadable(data) {
       return signedIn()
         && (
-          (data.authorUid == request.auth.uid && data.status == 'uploading')
+          (data.authorUid == request.auth.uid
+            && data.status == 'uploading'
+            && postsAudienceAllowed(data.audience))
           || (data.status == 'published'
             && (
-              data.authorUid == request.auth.uid
+              (data.authorUid == request.auth.uid && postsAudienceAllowed(data.audience))
               || (data.audience == 'public'
+                && ageEligible()
                 && neitherBlocked(request.auth.uid, data.authorUid))
               || (data.audience == 'circle'
+                && postsCircleEligible()
                 && request.auth.uid in data.circleUids
                 && mutualCircleContacts(request.auth.uid, data.authorUid)
                 && neitherBlocked(request.auth.uid, data.authorUid))
@@ -131,6 +146,7 @@ service cloud.firestore {
         ])
         && data.authorUid == authorUid
         && data.audience in ['circle', 'public']
+        && postsAudienceAllowed(data.audience)
         && data.authorDisplayName is string
         && data.authorDisplayName.size() <= 60
         && validPostAuthorName(authorUid, data.audience, data.authorDisplayName)
@@ -947,10 +963,10 @@ service cloud.firestore {
     match /postReports/{reportId} {
       allow create: if signedIn()
         && request.resource.data.keys().hasAll([
-          'reporterUid', 'targetUid', 'postId', 'reason', 'createdAt'
+          'reporterUid', 'targetUid', 'postId', 'reason', 'status', 'createdAt'
         ])
         && request.resource.data.keys().hasOnly([
-          'reporterUid', 'targetUid', 'postId', 'reason', 'createdAt'
+          'reporterUid', 'targetUid', 'postId', 'reason', 'status', 'createdAt'
         ])
         && request.resource.data.reporterUid == request.auth.uid
         && request.resource.data.targetUid is string
@@ -961,6 +977,7 @@ service cloud.firestore {
         && request.resource.data.reason is string
         && request.resource.data.reason.size() > 0
         && request.resource.data.reason.size() <= 500
+        && request.resource.data.status == 'open'
         && request.resource.data.createdAt == request.time;
       allow get, list, update, delete: if false;
     }

@@ -25,12 +25,29 @@ function dost_posts_notify_request()
     return is_array($request) ? $request : false;
 }
 
-function dost_posts_notify_send($projectId, $serviceToken, $recipientUid, $postId, $activity)
+function dost_posts_notify_token_is_unregistered($response)
+{
+    if (!is_array($response) || ($response['status'] ?? 0) !== 404) {
+        return false;
+    }
+    $error = $response['body']['error'] ?? null;
+    if (!is_array($error)) {
+        return false;
+    }
+    foreach (isset($error['details']) && is_array($error['details']) ? $error['details'] : array() as $detail) {
+        if (is_array($detail) && ($detail['errorCode'] ?? '') === 'UNREGISTERED') {
+            return true;
+        }
+    }
+    return false;
+}
+
+function dost_posts_notify_send($projectId, $dataToken, $messagingToken, $recipientUid, $postId, $activity)
 {
     $root = dost_account_firestore_documents_root($projectId);
     $devices = dost_account_firestore_query(
         $projectId,
-        $serviceToken,
+        $dataToken,
         $root . '/peopleMessageTokens/' . $recipientUid,
         'devices',
         false,
@@ -45,9 +62,9 @@ function dost_posts_notify_send($projectId, $serviceToken, $recipientUid, $postI
         if (!is_string($token) || strlen($token) < 32 || strlen($token) > 4096) {
             continue;
         }
-        $response = dost_age_http_json(
+        $response = dost_posts_http_json(
             'https://fcm.googleapis.com/v1/projects/' . rawurlencode($projectId) . '/messages:send',
-            array('Authorization: Bearer ' . $serviceToken),
+            array('Authorization: Bearer ' . $messagingToken),
             array('message' => array(
                 'token' => $token,
                 'data' => array(
@@ -60,11 +77,63 @@ function dost_posts_notify_send($projectId, $serviceToken, $recipientUid, $postI
             ))
         );
         if ($response === false || $response['status'] !== 200) {
+            if (dost_posts_notify_token_is_unregistered($response)) {
+                $deviceName = $device['name'] ?? '';
+                if (!is_string($deviceName)
+                    || !dost_account_firestore_delete_document($projectId, $dataToken, $deviceName)
+                ) {
+                    error_log('Dost Posts could not remove an unregistered notification token.');
+                }
+                continue;
+            }
             error_log('Dost Posts notification delivery failed.');
             return false;
         }
     }
     return true;
+}
+
+function dost_posts_notify_claim_comment($projectId, $serviceToken, $postId, $commentId)
+{
+    if (!dost_posts_valid_id($postId) || !dost_posts_valid_id($commentId)) {
+        return null;
+    }
+    $url = dost_posts_document_path(
+        $projectId,
+        'posts/' . $postId . '/comments/' . $commentId . '/notificationState/dispatch'
+    );
+    if ($url === false) {
+        return null;
+    }
+    $response = dost_account_http_json(
+        'PATCH',
+        $url . '?currentDocument.exists=false',
+        array('Authorization: Bearer ' . $serviceToken),
+        array('fields' => array(
+            'postId' => array('stringValue' => $postId),
+            'commentId' => array('stringValue' => $commentId),
+            'status' => array('stringValue' => 'claimed'),
+            'createdAt' => array('timestampValue' => gmdate('Y-m-d\TH:i:s\Z'))
+        ))
+    );
+    if ($response === false) {
+        return null;
+    }
+    if (($response['status'] ?? 0) === 200) {
+        return true;
+    }
+    $errorStatus = $response['body']['error']['status'] ?? '';
+    if (in_array($response['status'] ?? 0, array(409, 412), true)
+        || (($response['status'] ?? 0) === 400 && $errorStatus === 'FAILED_PRECONDITION')
+    ) {
+        return false;
+    }
+    error_log('Dost Posts notification replay claim failed.');
+    return null;
+}
+
+if (defined('DOST_POSTS_NOTIFY_LIBRARY_ONLY')) {
+    return;
 }
 
 if (!isset($_SERVER['REQUEST_METHOD']) || $_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -110,7 +179,7 @@ if ($post === false || $comment === false) {
 if ($post === null || $comment === null) {
     dost_posts_notify_respond(404, array('error' => 'The post or comment no longer exists.'));
 }
-$access = dost_posts_can_access($projectId, $dataToken, $uid, $post);
+$access = dost_posts_can_access($projectId, $dataToken, $uid, $post, $identity);
 if ($access === null) {
     dost_posts_notify_respond(503, array('error' => 'Could not verify post visibility.'));
 }
@@ -166,6 +235,7 @@ foreach ($mentions as $mentionedUid) {
     }
 }
 
+$deliveries = array();
 foreach ($recipients as $recipientUid => $activity) {
     $blocked = dost_posts_is_blocked($projectId, $dataToken, $uid, $recipientUid);
     if ($blocked === null) {
@@ -174,8 +244,25 @@ foreach ($recipients as $recipientUid => $activity) {
     if ($blocked) {
         continue;
     }
-    if (!dost_posts_notify_send($projectId, $messagingToken, $recipientUid, $postId, $activity)) {
+    $deliveries[$recipientUid] = $activity;
+}
+$claim = dost_posts_notify_claim_comment($projectId, $dataToken, $postId, $commentId);
+if ($claim === null) {
+    dost_posts_notify_respond(503, array('error' => 'Could not verify the comment notification.'));
+}
+if ($claim === false) {
+    dost_posts_notify_respond(200, array('sent' => 0, 'duplicate' => true));
+}
+foreach ($deliveries as $recipientUid => $activity) {
+    if (!dost_posts_notify_send(
+        $projectId,
+        $dataToken,
+        $messagingToken,
+        $recipientUid,
+        $postId,
+        $activity
+    )) {
         dost_posts_notify_respond(503, array('error' => 'A post notification could not be delivered.'));
     }
 }
-dost_posts_notify_respond(200, array('sent' => count($recipients)));
+dost_posts_notify_respond(200, array('sent' => count($recipients), 'duplicate' => false));

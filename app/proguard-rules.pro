@@ -26,3 +26,4 @@
     native <methods>;
 }
 -keepattributes SourceFile,LineNumberTable
+-dontwarn org.jni_zero.JniZeroJni

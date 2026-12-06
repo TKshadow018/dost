@@ -44,6 +44,16 @@ function user(uid) {
   }).firestore();
 }
 
+function teenUser(uid) {
+  return testEnv.authenticatedContext(uid, {
+    dostAgeCohort: "teen",
+  }).firestore();
+}
+
+function unverifiedUser(uid) {
+  return testEnv.authenticatedContext(uid).firestore();
+}
+
 function post({
   authorUid = "alice",
   audience = "public",
@@ -83,6 +93,49 @@ async function seedMutualCircleContacts(firstUid, secondUid) {
     });
   });
 }
+
+test("teens can use Circle posts only; unverified and teen users cannot access Public posts", async () => {
+  const teen = teenUser("teen");
+  const adult = user("adult");
+  const adultWithoutEligibility = testEnv.authenticatedContext("adult-no-eligibility", {
+    dostAgeCohort: "adult",
+  }).firestore();
+  const unverified = unverifiedUser("unverified");
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await setDoc(doc(db, "posts", "public"), post({ authorUid: "adult" }));
+    await setDoc(doc(db, "posts", "circle"), post({
+      authorUid: "teen",
+      audience: "circle",
+      circleUids: ["teen"],
+    }));
+  });
+
+  await assertFails(setDoc(doc(teen, "posts", "teen-public"), post({ authorUid: "teen" })));
+  await assertSucceeds(setDoc(doc(teen, "posts", "teen-circle"), post({
+    authorUid: "teen",
+    audience: "circle",
+    circleUids: ["teen"],
+  })));
+  await assertSucceeds(getDoc(doc(teen, "posts", "circle")));
+  await assertFails(getDoc(doc(teen, "posts", "public")));
+  await assertSucceeds(getDoc(doc(adult, "posts", "public")));
+  await assertFails(setDoc(doc(adultWithoutEligibility, "posts", "adult-public"), post({
+    authorUid: "adult-no-eligibility",
+  })));
+  await assertSucceeds(setDoc(doc(adultWithoutEligibility, "posts", "adult-circle"), post({
+    authorUid: "adult-no-eligibility",
+    audience: "circle",
+    circleUids: ["adult-no-eligibility"],
+  })));
+  await assertFails(setDoc(doc(unverified, "posts", "unverified-circle"), post({
+    authorUid: "unverified",
+    audience: "circle",
+    circleUids: ["unverified"],
+  })));
+  await assertFails(getDoc(doc(unverified, "posts", "circle")));
+  await assertFails(getDoc(doc(unverified, "posts", "public")));
+});
 
 test("posts require sign-in, and only the server can publish a media post", async () => {
   const anonymous = testEnv.unauthenticatedContext().firestore();
@@ -143,6 +196,26 @@ test("public posts are hidden from blocked users and authors cannot change audie
   await assertFails(getDoc(doc(bob, "posts", "public")));
 });
 
+test("a user can block a Public author who is not a Circle contact", async () => {
+  const alice = user("alice");
+  const bob = user("bob");
+  await assertSucceeds(setDoc(doc(alice, "posts", "public-block"), post()));
+  await assertSucceeds(setDoc(doc(bob, "peopleBlocks", "bob", "blockedUsers", "alice"), {
+    createdAt: serverTimestamp(),
+  }));
+  await assertFails(getDoc(doc(bob, "posts", "public-block")));
+});
+
+test("manually removed posts are inaccessible even to their author", async () => {
+  const alice = user("alice");
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), "posts", "removed"), post({
+      status: "removed",
+    }));
+  });
+  await assertFails(getDoc(doc(alice, "posts", "removed")));
+});
+
 test("comments, likes, bookmarks, mutes, and reports are scoped to signed-in users", async () => {
   const alice = user("alice");
   const bob = user("bob");
@@ -182,6 +255,7 @@ test("comments, likes, bookmarks, mutes, and reports are scoped to signed-in use
     targetUid: "alice",
     postId: "public",
     reason: "Spam",
+    status: "open",
     createdAt: serverTimestamp(),
   }));
   await assertFails(getDoc(doc(bob, "postReports", "report-1")));
