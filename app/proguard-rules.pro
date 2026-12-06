@@ -21,6 +21,7 @@
 #-renamesourcefileattribute SourceFile
 
 -keep class org.webrtc.** { *; }
+-keep class org.jni_zero.** { *; }
 -keepclasseswithmembers class * {
     native <methods>;
 }
