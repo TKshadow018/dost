@@ -223,12 +223,28 @@ test("comments, likes, bookmarks, mutes, and reports are scoped to signed-in use
   await assertSucceeds(setDoc(doc(alice, "posts", "public"), post()));
 
   const comment = doc(bob, "posts", "public", "comments", "comment-1");
-  await assertSucceeds(setDoc(comment, {
+  const commentData = {
     authorUid: "bob",
     authorDisplayName: "Dost user",
     text: "Nice post 👋",
     mentionUids: [],
     createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  await assertFails(setDoc(comment, commentData));
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), "posts", "public", "comments", "comment-1"), {
+      ...commentData,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+  });
+  await assertSucceeds(updateDoc(comment, {
+    text: "Edited comment",
+    updatedAt: serverTimestamp(),
+  }));
+  await assertFails(updateDoc(comment, {
+    mentionUids: ["mallory"],
     updatedAt: serverTimestamp(),
   }));
   await assertFails(deleteDoc(doc(outsider, "posts", "public", "comments", "comment-1")));

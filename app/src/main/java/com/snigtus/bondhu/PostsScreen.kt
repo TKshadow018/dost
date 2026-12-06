@@ -931,21 +931,38 @@ private fun PostCommentsDialog(
     var error by remember { mutableStateOf<String?>(null) }
     var sending by remember { mutableStateOf(false) }
     var commentsLoading by remember { mutableStateOf(true) }
+    var blockedAuthorUids by remember(uid, post.id) { mutableStateOf<Set<String>?>(null) }
 
-    DisposableEffect(uid, post.id) {
-        val registration = repository.listenComments(
-            uid,
-            post.id,
-            onComments = {
-                comments = it
-                commentsLoading = false
-            },
-            onError = {
-                error = postsFailure(language, it, "Could not load comments.")
-                commentsLoading = false
-            }
-        )
-        onDispose { registration.remove() }
+    LaunchedEffect(uid, post.id) {
+        blockedAuthorUids = null
+        commentsLoading = true
+        error = null
+        try {
+            blockedAuthorUids = repository.blockedPostAuthors(uid)
+        } catch (errorValue: CancellationException) {
+            throw errorValue
+        } catch (errorValue: Exception) {
+            error = postsFailure(language, errorValue, "Could not load comments.")
+            commentsLoading = false
+        }
+    }
+    DisposableEffect(uid, post.id, blockedAuthorUids) {
+        val registration = blockedAuthorUids?.let { hiddenAuthors ->
+            repository.listenComments(
+                uid,
+                post.id,
+                hiddenAuthors,
+                onComments = {
+                    comments = it
+                    commentsLoading = false
+                },
+                onError = {
+                    error = postsFailure(language, it, "Could not load comments.")
+                    commentsLoading = false
+                }
+            )
+        }
+        onDispose { registration?.remove() }
     }
 
     Dialog(onDismissRequest = onDismiss) {

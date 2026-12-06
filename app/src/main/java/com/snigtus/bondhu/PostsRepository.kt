@@ -11,7 +11,9 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -109,6 +111,11 @@ internal data class PostComment(
     val mentionUids: List<String>,
     val createdAtMillis: Long
 )
+
+internal fun visiblePostComments(
+    comments: List<PostComment>,
+    blockedAuthorUids: Set<String>
+): List<PostComment> = comments.filterNot { it.authorUid in blockedAuthorUids }
 
 internal data class PostDraftMedia(
     val assetId: String,
@@ -560,13 +567,51 @@ internal class PostsApiClient(
         request(uid, "DELETE", "posts_media.php?post_id=${encode(postId)}")
     }
 
-    suspend fun notifyComment(uid: String, postId: String, commentId: String) {
-        request(
+    suspend fun createComment(
+        uid: String,
+        postId: String,
+        commentId: String,
+        text: String,
+        mentionUids: List<String>
+    ) {
+        val response = request(
             uid,
             "POST",
-            "posts_notify.php",
-            JSONObject().put("post_id", postId).put("comment_id", commentId)
+            "posts_comment.php",
+            JSONObject()
+                .put("post_id", postId)
+                .put("comment_id", commentId)
+                .put("text", text)
+                .put("mention_uids", JSONArray().apply { mentionUids.forEach(::put) })
         )
+        check(response.optString("comment_id") == commentId) {
+            "The Posts service returned an invalid comment id."
+        }
+    }
+
+    suspend fun notifyComment(uid: String, postId: String, commentId: String) {
+        var attempt = 0
+        while (true) {
+            try {
+                request(
+                    uid,
+                    "POST",
+                    "posts_notify.php",
+                    JSONObject().put("post_id", postId).put("comment_id", commentId)
+                )
+                return
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: PostsApiException) {
+                if (attempt >= 1 || error.status !in 500..599) throw error
+                attempt++
+                delay(400L)
+            } catch (error: IOException) {
+                if (attempt >= 1) throw error
+                attempt++
+                delay(400L)
+            }
+        }
     }
 
     suspend fun download(uid: String, postId: String, media: PostMediaRef): File =
@@ -877,6 +922,7 @@ internal class PostsRepository(context: Context) {
     fun listenComments(
         uid: String,
         postId: String,
+        blockedAuthorUids: Set<String>,
         onComments: (List<PostComment>) -> Unit,
         onError: (Exception) -> Unit
     ): ListenerRegistration {
@@ -905,8 +951,14 @@ internal class PostsRepository(context: Context) {
                         createdAtMillis = document.getTimestamp("createdAt")?.toDate()?.time ?: 0L
                     )
                 }
-                onComments(parsed.sortedBy { it.createdAtMillis })
+                onComments(visiblePostComments(parsed.sortedBy { it.createdAtMillis }, blockedAuthorUids))
             }
+    }
+
+    suspend fun blockedPostAuthors(uid: String): Set<String> {
+        requireSignedIn(uid)
+        return database().collection(BLOCKS).document(uid).collection(BLOCKED_USERS)
+            .get().await().documents.mapTo(mutableSetOf()) { it.id }
     }
 
     suspend fun addComment(
@@ -918,18 +970,9 @@ internal class PostsRepository(context: Context) {
         requireSignedIn(uid)
         require(text.isNotBlank() && text.length <= POSTS_COMMENT_MAX_CHARS)
         require(mentionUids.size <= 10 && mentionUids.all(String::isNotBlank))
-        val displayName = authorDisplayName(uid, post.audience)
-        val comment = database().collection(POSTS).document(post.id)
-            .collection(COMMENTS).document()
-        comment.set(mapOf(
-            "authorUid" to uid,
-            "authorDisplayName" to displayName,
-            "text" to text.trim(),
-            "mentionUids" to mentionUids.distinct(),
-            "createdAt" to FieldValue.serverTimestamp(),
-            "updatedAt" to FieldValue.serverTimestamp()
-        )).await()
-        return comment.id
+        val commentId = UUID.randomUUID().toString()
+        api.createComment(uid, post.id, commentId, text.trim(), mentionUids.distinct())
+        return commentId
     }
 
     suspend fun validateMentionTargets(uid: String, mentionedUids: List<String>) {
@@ -1096,5 +1139,7 @@ internal class PostsRepository(context: Context) {
         const val CIRCLE_PROFILE_CARDS = "circleProfileCards"
         const val CIRCLE_CONTACTS = "circleContacts"
         const val CONTACTS = "contacts"
+        const val BLOCKS = "peopleBlocks"
+        const val BLOCKED_USERS = "blockedUsers"
     }
 }

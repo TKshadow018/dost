@@ -26,6 +26,19 @@ class PostsTest {
     }
 
     @Test
+    fun commentsByAuthorsBlockedByTheViewerAreHidden() {
+        val comments = listOf(
+            PostComment("one", "alice", "Alice", "Visible", emptyList(), 1L),
+            PostComment("two", "blocked", "Blocked user", "Hidden", emptyList(), 2L)
+        )
+
+        assertEquals(
+            listOf("one"),
+            visiblePostComments(comments, setOf("blocked")).map { it.id }
+        )
+    }
+
+    @Test
     fun newestFirstHandlesFractionalTimestampsAndNanosecondTies() {
         fun post(id: String, timestamp: String) = PostItem(
             id, "author", "Author", PostsAudience.PUBLIC, "", timestamp, 0, emptyList()

@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . '/account_deletion_support.php';
+require_once __DIR__ . '/posts_support.php';
 
 function dost_deletion_fs_assert($condition, $message)
 {
@@ -209,8 +210,39 @@ dost_deletion_fs_put('circleHandles/alice', array('ownerUid' => 'u1'));
 dost_deletion_fs_put('circleHandles/bob', array('ownerUid' => 'u2'));
 dost_deletion_fs_put('peopleReports/r1', array('reporterUid' => 'u1', 'targetUid' => 'u9'));
 dost_deletion_fs_put('peopleReports/r2', array('reporterUid' => 'u9', 'targetUid' => 'u1'));
+dost_deletion_fs_put('postReports/r1', array(
+    'reporterUid' => 'u1',
+    'targetUid' => 'u8',
+    'postId' => '00000000-0000-4000-8000-000000000001',
+    'reason' => 'Report filed by deleted account',
+    'status' => 'open'
+));
+dost_deletion_fs_put('postReports/r2', array(
+    'reporterUid' => 'u9',
+    'targetUid' => 'u1',
+    'postId' => '00000000-0000-4000-8000-000000000002',
+    'reason' => 'Report about deleted account',
+    'status' => 'open'
+));
 dost_deletion_fs_put('publicProfiles/u1', array('name' => 'A'));
 dost_deletion_fs_put('publicProfiles/u2', array('name' => 'B'));
+
+dost_deletion_fs_assert(
+    dost_posts_delete_account_data('demo', 'token', 'u1', ''),
+    'Posts deletion reported failure.'
+);
+dost_deletion_fs_assert(dost_deletion_fs_has('postReports/r1'), 'A report filed by the deleted account was removed.');
+dost_deletion_fs_assert(dost_deletion_fs_has('postReports/r2'), 'A report about the deleted account was removed.');
+dost_deletion_fs_assert(
+    dost_deletion_fs_field('postReports/r1', 'reporterUid') === 'deleted-account'
+    && dost_deletion_fs_field('postReports/r1', 'reason') === 'Report filed by deleted account',
+    'A report filed by the deleted account was not retained with its identity removed.'
+);
+dost_deletion_fs_assert(
+    dost_deletion_fs_field('postReports/r2', 'targetUid') === 'deleted-account'
+    && dost_deletion_fs_field('postReports/r2', 'reason') === 'Report about deleted account',
+    'A report about the deleted account was not retained with its identity removed.'
+);
 
 dost_deletion_fs_assert(dost_account_delete_firestore_data('demo', 'token', 'u1'), 'Deletion reported failure.');
 
@@ -228,7 +260,7 @@ foreach (array(
 foreach (array(
     'circleContacts/u2/contacts/u3', 'circleDirectChats/u2_u3', 'circleGroups/g1', 'circleGroups/g1/messages/b',
     'circleGroups/g3', 'unverifiedCircleGroups/g4', 'circleHandles/bob', 'peopleReports/r1', 'peopleReports/r2',
-    'publicProfiles/u2'
+    'postReports/r1', 'postReports/r2', 'publicProfiles/u2'
 ) as $kept) {
     dost_deletion_fs_assert(dost_deletion_fs_has($kept), $kept . ' should have been kept.');
 }

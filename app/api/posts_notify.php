@@ -42,8 +42,15 @@ function dost_posts_notify_token_is_unregistered($response)
     return false;
 }
 
-function dost_posts_notify_send($projectId, $dataToken, $messagingToken, $recipientUid, $postId, $activity)
-{
+function dost_posts_notify_send(
+    $projectId,
+    $dataToken,
+    $messagingToken,
+    $recipientUid,
+    $postId,
+    $commentId,
+    $activity
+) {
     $root = dost_account_firestore_documents_root($projectId);
     $devices = dost_account_firestore_query(
         $projectId,
@@ -57,26 +64,33 @@ function dost_posts_notify_send($projectId, $dataToken, $messagingToken, $recipi
     if ($devices === false) {
         return false;
     }
+    $deliveryFailed = false;
     foreach ($devices as $device) {
         $token = dost_posts_document_fields($device)['token'] ?? '';
         if (!is_string($token) || strlen($token) < 32 || strlen($token) > 4096) {
             continue;
         }
-        $response = dost_posts_http_json(
-            'https://fcm.googleapis.com/v1/projects/' . rawurlencode($projectId) . '/messages:send',
-            array('Authorization: Bearer ' . $messagingToken),
-            array('message' => array(
-                'token' => $token,
-                'data' => array(
-                    'type' => 'post_activity',
-                    'recipient_uid' => $recipientUid,
-                    'post_id' => $postId,
-                    'activity' => $activity
-                ),
-                'android' => array('priority' => 'high')
-            ))
-        );
-        if ($response === false || $response['status'] !== 200) {
+        $unregistered = false;
+        $attempt = 0;
+        while (true) {
+            $response = dost_posts_http_json(
+                'https://fcm.googleapis.com/v1/projects/' . rawurlencode($projectId) . '/messages:send',
+                array('Authorization: Bearer ' . $messagingToken),
+                array('message' => array(
+                    'token' => $token,
+                    'data' => array(
+                        'type' => 'post_activity',
+                        'recipient_uid' => $recipientUid,
+                        'post_id' => $postId,
+                        'comment_id' => $commentId,
+                        'activity' => $activity
+                    ),
+                    'android' => array('priority' => 'high')
+                ))
+            );
+            if (is_array($response) && ($response['status'] ?? 0) === 200) {
+                break;
+            }
             if (dost_posts_notify_token_is_unregistered($response)) {
                 $deviceName = $device['name'] ?? '';
                 if (!is_string($deviceName)
@@ -84,13 +98,24 @@ function dost_posts_notify_send($projectId, $dataToken, $messagingToken, $recipi
                 ) {
                     error_log('Dost Posts could not remove an unregistered notification token.');
                 }
+                $unregistered = true;
+                break;
+            }
+            $status = is_array($response) ? (int) ($response['status'] ?? 0) : 0;
+            if ($attempt < 2 && ($response === false || in_array($status, array(429, 500, 502, 503, 504), true))) {
+                $attempt++;
+                usleep(250000 * $attempt);
                 continue;
             }
             error_log('Dost Posts notification delivery failed.');
-            return false;
+            $deliveryFailed = true;
+            break;
+        }
+        if ($unregistered) {
+            continue;
         }
     }
-    return true;
+    return !$deliveryFailed;
 }
 
 function dost_posts_notify_claim_comment($projectId, $serviceToken, $postId, $commentId)
@@ -130,6 +155,16 @@ function dost_posts_notify_claim_comment($projectId, $serviceToken, $postId, $co
     }
     error_log('Dost Posts notification replay claim failed.');
     return null;
+}
+
+function dost_posts_notify_release_comment($projectId, $serviceToken, $postId, $commentId)
+{
+    if (!dost_posts_valid_id($postId) || !dost_posts_valid_id($commentId)) {
+        return false;
+    }
+    $documentName = dost_account_firestore_documents_root($projectId)
+        . '/posts/' . $postId . '/comments/' . $commentId . '/notificationState/dispatch';
+    return dost_account_firestore_delete_document($projectId, $serviceToken, $documentName);
 }
 
 if (defined('DOST_POSTS_NOTIFY_LIBRARY_ONLY')) {
@@ -260,8 +295,12 @@ foreach ($deliveries as $recipientUid => $activity) {
         $messagingToken,
         $recipientUid,
         $postId,
+        $commentId,
         $activity
     )) {
+        if (!dost_posts_notify_release_comment($projectId, $dataToken, $postId, $commentId)) {
+            error_log('Dost Posts could not release a failed notification claim.');
+        }
         dost_posts_notify_respond(503, array('error' => 'A post notification could not be delivered.'));
     }
 }

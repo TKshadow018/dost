@@ -339,7 +339,7 @@ internal object PostsNotifications {
     private const val CHANNEL_ID = "posts_activity"
     private const val NOTIFICATION_ID_BASE = 75000
 
-    fun show(context: Context, postId: String, activity: String) {
+    fun show(context: Context, commentId: String, activity: String) {
         val store = DostStore(context)
         if (!store.peopleMessageNotificationsEnabled() || !ReplyNotifier.canNotify(context)) return
         val language = store.language()
@@ -363,7 +363,7 @@ internal object PostsNotifications {
             AppLanguage.URDU -> if (activity == "mention") "کسی نے ایک پوسٹ میں آپ کا ذکر کیا۔"
                 else "کسی نے ایک پوسٹ پر تبصرہ کیا۔"
         }
-        val notificationId = NOTIFICATION_ID_BASE + postId.hashCode().and(0x7fff)
+        val notificationId = NOTIFICATION_ID_BASE + commentId.hashCode().and(0x7fff)
         val openIntent = Intent(context, MainActivity::class.java).apply {
             putExtra(EXTRA_OPEN_POSTS, true)
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -388,12 +388,13 @@ internal object PostsNotifications {
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(publicVersion)
+            .setOnlyAlertOnce(true)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
             .build()
         try {
             NotificationManagerCompat.from(context).notify(
-                "post_activity_$postId",
+                "post_activity_$commentId",
                 notificationId,
                 notification
             )
@@ -465,9 +466,11 @@ class PeopleCallMessagingService : FirebaseMessagingService() {
 
     private fun showPostActivityNotification(data: Map<String, String>) {
         val postId = data["post_id"].orEmpty()
+        val commentId = data["comment_id"].orEmpty()
         val recipientUid = data["recipient_uid"].orEmpty()
         val activity = data["activity"].orEmpty()
         if (!postId.matches(Regex("[0-9a-fA-F-]{36}"))
+            || !commentId.matches(Regex("[0-9a-fA-F-]{36}"))
             || !recipientUid.matches(UID_PATTERN)
             || activity !in setOf("comment", "mention")
         ) {
@@ -476,7 +479,7 @@ class PeopleCallMessagingService : FirebaseMessagingService() {
         }
         if (FirebaseAuthRepository(applicationContext).currentAccount?.uid != recipientUid) return
         try {
-            PostsNotifications.show(applicationContext, postId, activity)
+            PostsNotifications.show(applicationContext, commentId, activity)
         } catch (error: RuntimeException) {
             Log.w(TAG, "Could not show a Posts notification.", error)
         }

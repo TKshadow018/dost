@@ -30,6 +30,7 @@ $goodToken = str_repeat('g', 32);
 $staleToken = str_repeat('s', 32);
 $deletedTokens = 0;
 $sentTokens = array();
+$goodAttempts = 0;
 $GLOBALS['dost_account_http_transport'] = function ($method, $url) use (
     $goodToken,
     $staleToken,
@@ -47,7 +48,12 @@ $GLOBALS['dost_account_http_transport'] = function ($method, $url) use (
     }
     return false;
 };
-$GLOBALS['dost_posts_http_transport'] = function ($url, $headers, $payload) use (&$sentTokens, $staleToken) {
+$GLOBALS['dost_posts_http_transport'] = function ($url, $headers, $payload) use (
+    &$sentTokens,
+    &$goodAttempts,
+    $goodToken,
+    $staleToken
+) {
     $token = $payload['message']['token'] ?? '';
     $sentTokens[] = $token;
     if ($token === $staleToken) {
@@ -55,6 +61,9 @@ $GLOBALS['dost_posts_http_transport'] = function ($url, $headers, $payload) use 
             'status' => 'NOT_FOUND',
             'details' => array(array('errorCode' => 'UNREGISTERED'))
         )));
+    }
+    if ($token === $goodToken && ++$goodAttempts === 1) {
+        return array('status' => 503, 'body' => array('error' => array('status' => 'UNAVAILABLE')));
     }
     return array('status' => 200, 'body' => array('name' => 'projects/test/messages/1'));
 };
@@ -67,13 +76,14 @@ try {
             'messaging-token',
             'recipient',
             '00000000-0000-4000-8000-000000000001',
+            '00000000-0000-4000-8000-000000000004',
             'comment'
         ),
         'An unregistered device must not fail delivery to another device.'
     );
     posts_notify_test_assert(
-        $deletedTokens === 1 && count($sentTokens) === 2,
-        'Unregistered FCM tokens must be removed while all devices are attempted.'
+        $deletedTokens === 1 && $goodAttempts === 2 && count($sentTokens) === 3,
+        'Unregistered tokens must be removed, transient errors retried, and all devices attempted.'
     );
 
     $claims = 0;
@@ -98,6 +108,19 @@ try {
     posts_notify_test_assert(
         dost_posts_notify_claim_comment('test', 'firestore-token', $postId, $commentId) === false,
         'A replayed comment notification must not claim or send again.'
+    );
+    $released = false;
+    $GLOBALS['dost_account_http_transport'] = function ($method, $url) use (&$released) {
+        if ($method === 'DELETE' && strpos($url, '/notificationState/dispatch') !== false) {
+            $released = true;
+            return array('status' => 200, 'body' => array());
+        }
+        return false;
+    };
+    posts_notify_test_assert(
+        dost_posts_notify_release_comment('test', 'firestore-token', $postId, $commentId)
+        && $released,
+        'Failed notification attempts must release their claim so a retry can proceed.'
     );
     fwrite(STDOUT, "Posts notification tests passed.\n");
 } finally {

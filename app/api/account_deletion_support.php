@@ -448,23 +448,32 @@ function dost_account_leave_group($projectId, $serviceToken, $groupName, $uid, $
     return dost_account_firestore_commit($projectId, $serviceToken, $writes);
 }
 
-/** Replaces the reporter uid on safety reports so the report stays reviewable but no longer identifies the account. */
-function dost_account_pseudonymize_reports($projectId, $serviceToken, $collectionId, $uid)
+/** Replaces a participant uid on safety reports so records stay reviewable without identifying the account. */
+function dost_account_pseudonymize_reports(
+    $projectId,
+    $serviceToken,
+    $collectionId,
+    $uid,
+    $fieldPath = 'reporterUid'
+)
 {
+    if (!in_array($fieldPath, array('reporterUid', 'targetUid'), true)) {
+        return false;
+    }
     return dost_account_firestore_process_query(
         $projectId,
         $serviceToken,
         null,
         $collectionId,
         false,
-        dost_account_field_filter('reporterUid', 'EQUAL', $uid),
-        function ($report) use ($projectId, $serviceToken) {
+        dost_account_field_filter($fieldPath, 'EQUAL', $uid),
+        function ($report) use ($projectId, $serviceToken, $fieldPath) {
             return dost_account_firestore_commit($projectId, $serviceToken, array(array(
                 'update' => array(
                     'name' => $report['name'],
-                    'fields' => array('reporterUid' => array('stringValue' => 'deleted-account'))
+                    'fields' => array($fieldPath => array('stringValue' => 'deleted-account'))
                 ),
-                'updateMask' => array('fieldPaths' => array('reporterUid')),
+                'updateMask' => array('fieldPaths' => array($fieldPath)),
                 'currentDocument' => array('exists' => true)
             )));
         }

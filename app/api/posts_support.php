@@ -591,11 +591,55 @@ function dost_posts_mutual_circle_access($projectId, $serviceToken, $firstUid, $
     $secondContactFields = dost_posts_document_fields($secondContact);
     $firstProfileFields = dost_posts_document_fields($firstProfile);
     $secondProfileFields = dost_posts_document_fields($secondProfile);
-    return $firstContactFields['status'] === 'accepted'
-        && $secondContactFields['status'] === 'accepted'
+    return ($firstContactFields['status'] ?? '') === 'accepted'
+        && ($secondContactFields['status'] ?? '') === 'accepted'
         && isset($firstProfileFields['uid'], $secondProfileFields['uid'])
         && $firstProfileFields['uid'] === $firstUid
         && $secondProfileFields['uid'] === $secondUid;
+}
+
+function dost_posts_validate_mentions($projectId, $serviceToken, $authorUid, $postFields, $mentions)
+{
+    if (!is_string($authorUid)
+        || !is_array($postFields)
+        || !isset($postFields['audience'])
+        || !in_array($postFields['audience'], array('circle', 'public'), true)
+        || !is_array($mentions)
+        || count($mentions) > 10
+        || array_values($mentions) !== $mentions
+    ) {
+        return false;
+    }
+    $circleUids = isset($postFields['circleUids']) && is_array($postFields['circleUids'])
+        ? $postFields['circleUids']
+        : array();
+    $seen = array();
+    foreach ($mentions as $mentionedUid) {
+        if (!is_string($mentionedUid)
+            || preg_match('/\A[A-Za-z0-9:_-]{1,128}\z/', $mentionedUid) !== 1
+            || $mentionedUid === $authorUid
+            || isset($seen[$mentionedUid])
+            || ($postFields['audience'] === 'circle' && !in_array($mentionedUid, $circleUids, true))
+        ) {
+            return false;
+        }
+        $seen[$mentionedUid] = true;
+        $blocked = dost_posts_is_blocked($projectId, $serviceToken, $authorUid, $mentionedUid);
+        if ($blocked === null) {
+            return null;
+        }
+        if ($blocked) {
+            return false;
+        }
+        $mutual = dost_posts_mutual_circle_access($projectId, $serviceToken, $authorUid, $mentionedUid);
+        if ($mutual === null) {
+            return null;
+        }
+        if (!$mutual) {
+            return false;
+        }
+    }
+    return true;
 }
 
 function dost_posts_can_access($projectId, $serviceToken, $uid, $document, $identity)
@@ -868,9 +912,7 @@ function dost_posts_delete_account_data($projectId, $serviceToken, $uid, $storag
     foreach (array(
         array('comments', 'authorUid'),
         array('likes', 'authorUid'),
-        array('items', 'postAuthorUid'),
-        array('postReports', 'reporterUid'),
-        array('postReports', 'targetUid')
+        array('items', 'postAuthorUid')
     ) as $query) {
         if (!dost_account_firestore_process_query(
             $projectId,
@@ -882,6 +924,17 @@ function dost_posts_delete_account_data($projectId, $serviceToken, $uid, $storag
             function ($document) use ($projectId, $serviceToken) {
                 return dost_account_firestore_delete_tree($projectId, $serviceToken, $document['name']);
             }
+        )) {
+            return false;
+        }
+    }
+    foreach (array('reporterUid', 'targetUid') as $reportField) {
+        if (!dost_account_pseudonymize_reports(
+            $projectId,
+            $serviceToken,
+            'postReports',
+            $uid,
+            $reportField
         )) {
             return false;
         }
