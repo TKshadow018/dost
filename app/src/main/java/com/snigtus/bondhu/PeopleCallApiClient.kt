@@ -6,17 +6,10 @@ import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
-
-internal data class PeopleIceServer(
-    val urls: List<String>,
-    val username: String,
-    val credential: String
-)
 
 /** A non-2xx reply from the Hostinger API. Still an [IOException] so existing callers keep working. */
 internal class PeopleApiStatusException(val status: Int, message: String) : IOException(message)
@@ -92,29 +85,18 @@ internal class PeopleCallApiClient(
         )
     }
 
-    suspend fun iceServers(uid: String, chatId: String, callId: String): List<PeopleIceServer> {
+    suspend fun iceServers(uid: String, chatId: String, callId: String): List<CallIceServer> {
         val response = post(
             uid,
             "people_call_ice_servers.php",
             JSONObject().put("chat_id", chatId).put("call_id", callId)
         )
-        val servers = response.optJSONArray("ice_servers")
-            ?: throw IOException("The call service returned no ICE server configuration.")
-        return (0 until servers.length()).map { index ->
-            val server = servers.optJSONObject(index)
-                ?: throw IOException("The call service returned an invalid ICE server.")
-            val urls = server.optJSONArray("urls").asStrings()
-            val username = server.optString("username")
-            val credential = server.optString("credential")
-            if (urls.isEmpty() || urls.any { !it.startsWith("turn:") && !it.startsWith("turns:") }
-                || username.isBlank() || credential.isBlank()
-            ) {
-                throw IOException("The call service returned invalid TURN credentials.")
-            }
-            PeopleIceServer(urls, username, credential)
-        }.ifEmpty {
-            throw IOException("The call service returned no TURN servers.")
-        }
+        return CallIceServers.parse(response)
+    }
+
+    /** Shared ICE fetch for any signed-in user, including upcoming Circle calls. */
+    suspend fun sharedIceServers(uid: String): List<CallIceServer> {
+        return CallIceServers.parse(post(uid, "call_ice_servers.php", JSONObject()))
     }
 
     private suspend fun post(uid: String, endpoint: String, request: JSONObject): JSONObject {
@@ -157,11 +139,6 @@ internal class PeopleCallApiClient(
                 connection.disconnect()
             }
         }
-    }
-
-    private fun JSONArray?.asStrings(): List<String> {
-        if (this == null) return emptyList()
-        return (0 until length()).mapNotNull { index -> optString(index).takeIf(String::isNotBlank) }
     }
 
     private companion object {
