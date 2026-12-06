@@ -68,6 +68,8 @@ internal data class PeopleCallUiState(
     val peerName: String = "",
     val mediaType: String = "audio",
     val localIsCaller: Boolean = false,
+    /** True for a Friend Circle 1:1 call (circleDirectChats), false for a People (18+) call. */
+    val circle: Boolean = false,
     val muted: Boolean = false,
     val speakerOn: Boolean = false,
     val cameraEnabled: Boolean = true,
@@ -116,6 +118,7 @@ internal class PeopleCallEngine(context: Context) {
     private var activeCallId = ""
     private var activePeerName = ""
     private var activeMediaType = "audio"
+    private var activeCircle = false
     private var activeExpiresAtMillis = 0L
     private var localIsCaller = false
     private var activeCallAccepted = false
@@ -126,24 +129,31 @@ internal class PeopleCallEngine(context: Context) {
     private val pendingRemoteCandidates = mutableListOf<IceCandidate>()
     private val seenRemoteCandidateIds = mutableSetOf<String>()
 
-    suspend fun openIncoming(uid: String, chatId: String, callId: String, peerName: String) {
+    suspend fun openIncoming(
+        uid: String,
+        chatId: String,
+        callId: String,
+        peerName: String,
+        circle: Boolean = false
+    ) {
         try {
             val currentUid = requireCurrentUid()
             check(currentUid == uid) { "Sign in again to answer this call." }
-            val call = repository.getCall(uid, chatId, callId)
+            val call = repository.getCall(uid, chatId, callId, circle)
                 ?: throw IOException("This call is no longer available.")
             check(call.calleeUid == uid && call.callerUid != uid) { "This call is not addressed to this account." }
             check(call.status == "ringing" && call.ringExpiresAtMillis > System.currentTimeMillis()) {
                 "This call has already ended."
             }
-            prepareCall(call, peerName, localIsCaller = false)
+            prepareCall(call, peerName, localIsCaller = false, circle = circle)
             mutableState.value = PeopleCallUiState(
                 phase = PeopleCallPhase.INCOMING,
                 chatId = chatId,
                 callId = callId,
                 peerName = activePeerName,
                 mediaType = call.mediaType,
-                localIsCaller = false
+                localIsCaller = false,
+                circle = circle
             )
             bindCallListener()
             scheduleRingTimeout(call.ringExpiresAtMillis)
@@ -157,7 +167,8 @@ internal class PeopleCallEngine(context: Context) {
         chatId: String,
         peerUid: String,
         peerName: String,
-        mediaType: String = "audio"
+        mediaType: String = "audio",
+        circle: Boolean = false
     ) {
         var newCallId = ""
         try {
@@ -166,13 +177,14 @@ internal class PeopleCallEngine(context: Context) {
             check(mediaType in PEOPLE_CALL_MEDIA_TYPES) { "This call type is not supported." }
             checkMicrophonePermission()
             if (mediaType == "video") checkCameraPermission()
-            prepareNewCall(uid, chatId, peerUid, peerName, mediaType, localIsCaller = true)
+            prepareNewCall(uid, chatId, peerUid, peerName, mediaType, localIsCaller = true, circle = circle)
             mutableState.value = PeopleCallUiState(
                 phase = PeopleCallPhase.STARTING,
                 chatId = chatId,
                 peerName = activePeerName,
                 mediaType = mediaType,
-                localIsCaller = true
+                localIsCaller = true,
+                circle = circle
             )
             val connection = createPeerConnection(emptyList(), mediaType == "video")
             val offer = connection.createOfferAwait()
@@ -186,7 +198,8 @@ internal class PeopleCallEngine(context: Context) {
                 mediaType,
                 offer.description,
                 ringExpiry,
-                expiresAt
+                expiresAt,
+                circle
             )
             activeCallId = newCallId
             activeExpiresAtMillis = expiresAt
@@ -197,9 +210,10 @@ internal class PeopleCallEngine(context: Context) {
                 activeCallId,
                 activePeerName,
                 localIsCaller = true,
-                mediaType = mediaType
+                mediaType = mediaType,
+                circle = circle
             )
-            val iceServers = repository.callIceServers(uid, chatId, newCallId)
+            val iceServers = loadIceServers(uid, chatId, newCallId)
             check(connection.setConfiguration(iceConfiguration(iceServers))) {
                 "Could not apply the TURN server configuration."
             }
@@ -211,13 +225,13 @@ internal class PeopleCallEngine(context: Context) {
             )
             bindCallListener()
             bindRemoteCandidates()
-            repository.notifyIncomingCall(uid, chatId, newCallId)
+            repository.notifyIncomingCall(uid, chatId, newCallId, circle)
             scheduleRingTimeout(ringExpiry)
         } catch (error: Exception) {
             if (error is CancellationException) throw error
             if (newCallId.isNotBlank()) {
                 try {
-                    repository.updateCallStatus(uid, chatId, newCallId, "cancelled")
+                    repository.updateCallStatus(uid, chatId, newCallId, "cancelled", circle)
                 } catch (cleanupError: Exception) {
                     error.addSuppressed(cleanupError)
                     Log.e(TAG, "Could not cancel an incomplete People call.", cleanupError)
@@ -232,7 +246,7 @@ internal class PeopleCallEngine(context: Context) {
         try {
             checkMicrophonePermission()
             val uid = requireCurrentUid()
-            val call = repository.getCall(uid, activeChatId, activeCallId)
+            val call = repository.getCall(uid, activeChatId, activeCallId, activeCircle)
                 ?: throw IOException("This call is no longer available.")
             check(call.calleeUid == uid && call.status == "ringing"
                 && call.ringExpiresAtMillis > System.currentTimeMillis()
@@ -241,7 +255,7 @@ internal class PeopleCallEngine(context: Context) {
                 phase = PeopleCallPhase.CONNECTING,
                 message = "Connecting…"
             )
-            val iceServers = repository.callIceServers(uid, activeChatId, activeCallId)
+            val iceServers = loadIceServers(uid, activeChatId, activeCallId)
             val connection = createPeerConnection(iceServers, activeMediaType == "video")
             connection.setRemoteDescriptionAwait(SessionDescription(
                 SessionDescription.Type.OFFER,
@@ -251,7 +265,7 @@ internal class PeopleCallEngine(context: Context) {
             drainRemoteCandidates()
             val answer = connection.createAnswerAwait()
             connection.setLocalDescriptionAwait(answer)
-            repository.answerCall(uid, activeChatId, activeCallId, answer.description)
+            repository.answerCall(uid, activeChatId, activeCallId, answer.description, activeCircle)
             activeCallAccepted = true
             bindCallListener()
             bindRemoteCandidates()
@@ -262,7 +276,8 @@ internal class PeopleCallEngine(context: Context) {
                 activeCallId,
                 activePeerName,
                 localIsCaller = false,
-                mediaType = activeMediaType
+                mediaType = activeMediaType,
+                circle = activeCircle
             )
             mutableState.value = mutableState.value.copy(message = "Connecting…")
             scheduleCallLimit(call.expiresAtMillis)
@@ -274,7 +289,7 @@ internal class PeopleCallEngine(context: Context) {
 
     suspend fun rejectIncoming() {
         val uid = requireCurrentUid()
-        repository.updateCallStatus(uid, activeChatId, activeCallId, "rejected")
+        repository.updateCallStatus(uid, activeChatId, activeCallId, "rejected", activeCircle)
         finishCall("Call declined.")
     }
 
@@ -286,15 +301,33 @@ internal class PeopleCallEngine(context: Context) {
             localIsCaller -> "cancelled"
             else -> "rejected"
         }
-        repository.updateCallStatus(uid, activeChatId, activeCallId, endStatus)
+        repository.updateCallStatus(uid, activeChatId, activeCallId, endStatus, activeCircle)
         finishCall("Call ended.")
     }
 
-    suspend fun endFromNotification(uid: String, chatId: String, callId: String) {
+    suspend fun endFromNotification(uid: String, chatId: String, callId: String, circle: Boolean = false) {
         if (activeCallId == callId && activeChatId == chatId) {
             endCall()
         } else {
-            repository.updateCallStatus(uid, chatId, callId, "ended")
+            repository.updateCallStatus(uid, chatId, callId, "ended", circle)
+        }
+    }
+
+    /**
+     * ICE servers come from people_call_ice_servers.php (the server adds TURN when it is configured;
+     * the Cloudflare TURN work plugs in there). People calls keep their existing behaviour and fail
+     * when no TURN server is available. Friend Circle calls fall back to direct (STUN-only)
+     * connections when the server says relay is not configured, so they work on most Wi-Fi now and
+     * pick up TURN automatically once it is live.
+     */
+    private suspend fun loadIceServers(uid: String, chatId: String, callId: String): List<PeopleIceServer> {
+        if (!activeCircle) return repository.callIceServers(uid, chatId, callId)
+        return try {
+            repository.callIceServers(uid, chatId, callId, circle = true)
+        } catch (error: PeopleApiStatusException) {
+            if (error.status != 503) throw error
+            Log.w(TAG, "No TURN relay is configured; using a direct Circle call connection.")
+            emptyList()
         }
     }
 
@@ -366,8 +399,14 @@ internal class PeopleCallEngine(context: Context) {
         )
     }
 
-    private fun prepareCall(call: PeopleCallRecord, peerName: String, localIsCaller: Boolean) {
+    private fun prepareCall(
+        call: PeopleCallRecord,
+        peerName: String,
+        localIsCaller: Boolean,
+        circle: Boolean
+    ) {
         releaseMedia()
+        activeCircle = circle
         activeUid = requireCurrentUid()
         activeChatId = call.chatId
         activeCallId = call.id
@@ -385,9 +424,11 @@ internal class PeopleCallEngine(context: Context) {
         peerUid: String,
         peerName: String,
         mediaType: String,
-        localIsCaller: Boolean
+        localIsCaller: Boolean,
+        circle: Boolean
     ) {
         releaseMedia()
+        activeCircle = circle
         activeUid = uid
         activeChatId = chatId
         activeCallId = ""
@@ -479,7 +520,14 @@ internal class PeopleCallEngine(context: Context) {
                     .createIceServer()
             }
         }
-        return PeerConnection.RTCConfiguration(iceServers).apply {
+        // Circle calls also use public STUN so direct connections work across most home routers
+        // until (and alongside) TURN relay. People calls are unchanged.
+        val stunServers = if (activeCircle) {
+            listOf(PeerConnection.IceServer.builder(CIRCLE_STUN_URLS).createIceServer())
+        } else {
+            emptyList()
+        }
+        return PeerConnection.RTCConfiguration(iceServers + stunServers).apply {
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
         }
     }
@@ -516,6 +564,7 @@ internal class PeopleCallEngine(context: Context) {
             val uid = activeUid
             val expiresAt = activeExpiresAtMillis
             val isCaller = localIsCaller
+            val circle = activeCircle
             scope.launch {
                 try {
                     repository.addCallCandidate(
@@ -524,7 +573,8 @@ internal class PeopleCallEngine(context: Context) {
                         callId,
                         isCaller,
                         PeopleCallCandidate("", candidate.sdp, candidate.sdpMid, candidate.sdpMLineIndex),
-                        expiresAt
+                        expiresAt,
+                        circle
                     )
                 } catch (error: Exception) {
                     if (callId == activeCallId) failActiveCall(error)
@@ -578,7 +628,8 @@ internal class PeopleCallEngine(context: Context) {
             activeChatId,
             activeCallId,
             onChange = { call -> if (call != null) scope.launch { handleCallUpdate(call) } },
-            onError = { error -> scope.launch { failActiveCall(error) } }
+            onError = { error -> scope.launch { failActiveCall(error) } },
+            circle = activeCircle
         )
     }
 
@@ -596,7 +647,8 @@ internal class PeopleCallEngine(context: Context) {
                     else pendingRemoteCandidates += iceCandidate
                 }
             },
-            onError = { error -> scope.launch { failActiveCall(error) } }
+            onError = { error -> scope.launch { failActiveCall(error) } },
+            circle = activeCircle
         )
     }
 
@@ -649,7 +701,7 @@ internal class PeopleCallEngine(context: Context) {
             if (phase != PeopleCallPhase.RINGING && phase != PeopleCallPhase.INCOMING) return@launch
             val endStatus = if (localIsCaller) "cancelled" else "missed"
             try {
-                repository.updateCallStatus(activeUid, activeChatId, activeCallId, endStatus)
+                repository.updateCallStatus(activeUid, activeChatId, activeCallId, endStatus, activeCircle)
                 finishCall(if (localIsCaller) "Call cancelled." else "No answer.")
             } catch (error: Exception) {
                 failActiveCall(error)
@@ -693,7 +745,7 @@ internal class PeopleCallEngine(context: Context) {
         if (callId.isNotBlank() && mutableState.value.phase !in setOf(PeopleCallPhase.FINISHED, PeopleCallPhase.FAILED)) {
             try {
                 val status = if (activeCallAccepted) "ended" else if (localIsCaller) "cancelled" else "rejected"
-                repository.updateCallStatus(activeUid, activeChatId, callId, status)
+                repository.updateCallStatus(activeUid, activeChatId, callId, status, activeCircle)
             } catch (cleanupError: Exception) {
                 error.addSuppressed(cleanupError)
                 Log.e(TAG, "Could not end a failed People call.", cleanupError)
@@ -896,5 +948,9 @@ internal class PeopleCallEngine(context: Context) {
         const val VIDEO_WIDTH = 640
         const val VIDEO_HEIGHT = 480
         const val VIDEO_FPS = 24
+        val CIRCLE_STUN_URLS = listOf(
+            "stun:stun.l.google.com:19302",
+            "stun:stun1.l.google.com:19302"
+        )
     }
 }

@@ -1,5 +1,7 @@
 package com.snigtus.dost
 
+import android.content.Context
+import android.content.Intent
 import android.graphics.ImageDecoder
 import android.os.Build
 import android.provider.MediaStore
@@ -20,7 +22,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -554,6 +558,21 @@ internal fun CircleDirectChatScreen(
                 },
                 navigationIcon = { DostBackButton(language, onBack) },
                 actions = {
+                    // Voice and video call buttons, like WhatsApp, Messenger and Viber.
+                    IconButton(onClick = { startCircleCall(context, uid, chat, peerName, "audio") }) {
+                        Icon(
+                            Icons.Filled.Call,
+                            contentDescription = socialLabel(language, "Voice call", "ভয়েস কল", "वॉइस कॉल"),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    IconButton(onClick = { startCircleCall(context, uid, chat, peerName, "video") }) {
+                        Icon(
+                            Icons.Filled.Videocam,
+                            contentDescription = socialLabel(language, "Video call", "ভিডিও কল", "वीडियो कॉल"),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
                     IconButton(onClick = { showMenu = true }) {
                         Icon(Icons.Filled.MoreVert, contentDescription = socialLabel(language, "Chat settings", "চ্যাট সেটিংস", "चैट सेटिंग्स"))
                     }
@@ -738,4 +757,32 @@ internal fun circleTimeLocale(language: AppLanguage): java.util.Locale = when (l
     AppLanguage.JAPANESE -> java.util.Locale.JAPANESE
     AppLanguage.URDU -> java.util.Locale.forLanguageTag("ur")
     AppLanguage.ENGLISH -> java.util.Locale.ENGLISH
+}
+
+/** Builds the full-screen call intent for a Friend Circle 1:1 chat. */
+internal fun circleCallIntent(
+    context: Context,
+    uid: String,
+    chat: CircleDirectChat,
+    peerName: String,
+    mediaType: String
+): Intent = Intent(context, PeopleCallActivity::class.java).apply {
+    action = PeopleCallActivity.ACTION_START_OUTGOING
+    putExtra(PeopleCallActivity.EXTRA_CHAT_ID, chat.id)
+    putExtra(PeopleCallActivity.EXTRA_CALLER_UID, uid)
+    putExtra(PeopleCallActivity.EXTRA_CALLEE_UID, chat.peerUid)
+    putExtra(PeopleCallActivity.EXTRA_PEER_NAME, peerName)
+    putExtra(PeopleCallActivity.EXTRA_MEDIA_TYPE, mediaType)
+    putExtra(PeopleCallActivity.EXTRA_CIRCLE, true)
+}
+
+private fun startCircleCall(
+    context: Context,
+    uid: String,
+    chat: CircleDirectChat,
+    peerName: String,
+    mediaType: String
+) {
+    if (uid.isBlank() || chat.peerUid.isBlank() || chat.id != circleDirectChatId(uid, chat.peerUid)) return
+    context.startActivity(circleCallIntent(context, uid, chat, peerName, mediaType))
 }

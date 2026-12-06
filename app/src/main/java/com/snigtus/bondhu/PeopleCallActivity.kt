@@ -55,6 +55,7 @@ class PeopleCallActivity : ComponentActivity() {
     private var peerUid = ""
     private var peerName = ""
     private var requestedMediaType = "audio"
+    private var circle = false
     private var uid = ""
     private var language = AppLanguage.ENGLISH
 
@@ -70,7 +71,7 @@ class PeopleCallActivity : ComponentActivity() {
                     try {
                         val currentUid = FirebaseAuthRepository(applicationContext).currentAccount?.uid
                             ?: throw IllegalStateException("Sign in again to answer this call.")
-                        repository.updateCallStatus(currentUid, chatId, callId, "rejected")
+                        repository.updateCallStatus(currentUid, chatId, callId, "rejected", circle)
                     } catch (error: Exception) {
                         Log.e(TAG, "Could not reject a call after microphone permission was denied.", error)
                     }
@@ -95,6 +96,7 @@ class PeopleCallActivity : ComponentActivity() {
         calleeUid = intent.getStringExtra(EXTRA_CALLEE_UID).orEmpty()
         peerName = intent.getStringExtra(EXTRA_PEER_NAME).orEmpty().ifBlank { "Dost user" }.take(60)
         requestedMediaType = intent.getStringExtra(EXTRA_MEDIA_TYPE).orEmpty().ifBlank { "audio" }
+        circle = intent.getBooleanExtra(EXTRA_CIRCLE, false)
         val store = DostStore(this)
         language = store.language()
         uid = FirebaseAuthRepository(applicationContext).currentAccount?.uid.orEmpty()
@@ -153,9 +155,9 @@ class PeopleCallActivity : ComponentActivity() {
             }
             when (requestedAction) {
                 ACTION_START_OUTGOING ->
-                    engine.startOutgoing(uid, chatId, peerUid, peerName, requestedMediaType)
+                    engine.startOutgoing(uid, chatId, peerUid, peerName, requestedMediaType, circle)
                 PeopleCallNotifications.ACTION_ANSWER -> {
-                    engine.openIncoming(uid, chatId, callId, peerName)
+                    engine.openIncoming(uid, chatId, callId, peerName, circle)
                     if (engine.state.value.phase == PeopleCallPhase.INCOMING) {
                         if (engine.state.value.mediaType == "video" &&
                             ContextCompat.checkSelfPermission(this@PeopleCallActivity, Manifest.permission.CAMERA) !=
@@ -177,7 +179,7 @@ class PeopleCallActivity : ComponentActivity() {
                 engine.reportPermissionDenied("Sign in again to answer this call.")
                 return@launch
             }
-            engine.openIncoming(uid, chatId, callId, peerName)
+            engine.openIncoming(uid, chatId, callId, peerName, circle)
         }
     }
 
@@ -212,6 +214,8 @@ class PeopleCallActivity : ComponentActivity() {
         const val EXTRA_CALLEE_UID = "people_call_callee_uid"
         const val EXTRA_PEER_NAME = "people_call_peer_name"
         const val EXTRA_MEDIA_TYPE = "people_call_media_type"
+        /** True when the call belongs to a Friend Circle 1:1 chat rather than a People (18+) chat. */
+        const val EXTRA_CIRCLE = "people_call_circle"
         const val ACTION_START_OUTGOING = "com.snigtus.dost.action.PEOPLE_CALL_OUTGOING"
 
         private const val TAG = "PeopleCall"
@@ -231,10 +235,11 @@ private fun PeopleCallScreen(
     onToggleCamera: () -> Unit,
     onDone: () -> Unit
 ) {
-    val title = if (state.mediaType == "video") {
-        LocalizedText.PEOPLE_VIDEO_CALL.resolve(language)
-    } else {
-        LocalizedText.PEOPLE_AUDIO_CALL.resolve(language)
+    val title = when {
+        state.circle && state.mediaType == "video" -> LocalizedText.CIRCLE_VIDEO_CALL.resolve(language)
+        state.circle -> LocalizedText.CIRCLE_AUDIO_CALL.resolve(language)
+        state.mediaType == "video" -> LocalizedText.PEOPLE_VIDEO_CALL.resolve(language)
+        else -> LocalizedText.PEOPLE_AUDIO_CALL.resolve(language)
     }
     val status = when (state.phase) {
         PeopleCallPhase.LOADING -> LocalizedText.CALL_LOADING.resolve(language)

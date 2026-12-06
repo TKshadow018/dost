@@ -23,15 +23,27 @@ if ($settings === false
     error_log('Dost People call TURN service is not configured.');
     dost_call_respond(503, array('error' => 'People calling is not configured'));
 }
-$authorization = dost_call_authorize(
-    $settings,
-    $idToken,
-    $request['chat_id'],
-    $request['call_id'],
-    false,
-    'ice_servers',
-    20
-);
+// Circle 1:1 calls authorize against circleDirectChats; People calls are unchanged.
+// When TURN is not configured this returns 503 and the app makes a direct (STUN) Circle call.
+$authorization = dost_call_request_is_circle($request)
+    ? dost_circle_call_authorize(
+        $settings,
+        $idToken,
+        $request['chat_id'],
+        $request['call_id'],
+        false,
+        'ice_servers',
+        20
+    )
+    : dost_call_authorize(
+        $settings,
+        $idToken,
+        $request['chat_id'],
+        $request['call_id'],
+        false,
+        'ice_servers',
+        20
+    );
 if ($authorization['status'] !== 200) {
     dost_call_respond($authorization['status'], array('error' => $authorization['message']));
 }

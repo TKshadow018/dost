@@ -230,6 +230,8 @@ internal enum class LocalizedText(
     SHOW_FRIEND_COUNT("Show friend count", "বন্ধুর সংখ্যা দেখান", "दोस्तों की संख्या दिखाएँ", "友だちの数を表示", "دوستوں کی تعداد دکھائیں"),
     PEOPLE_VIDEO_CALL("People video call", "পিপল ভিডিও কল", "पीपल वीडियो कॉल", "Peopleビデオ通話", "People ویڈیو کال"),
     PEOPLE_AUDIO_CALL("People audio call", "পিপল অডিও কল", "पीपल ऑडियो कॉल", "People音声通話", "People آڈیو کال"),
+    CIRCLE_VIDEO_CALL("Video call", "ভিডিও কল", "वीडियो कॉल", "ビデオ通話", "ویڈیو کال"),
+    CIRCLE_AUDIO_CALL("Voice call", "ভয়েস কল", "वॉइस कॉल", "音声通話", "وائس کال"),
     CALL_LOADING("Loading call…", "কল লোড হচ্ছে…", "कॉल लोड हो रही है…", "通話を読み込み中…", "کال لوڈ ہو رہی ہے…"),
     CALL_INCOMING("Incoming call", "ইনকামিং কল", "इनकमिंग कॉल", "着信中", "آنے والی کال"),
     CALL_STARTING("Starting call…", "কল শুরু হচ্ছে…", "कॉल शुरू हो रही है…", "通話を開始中…", "کال شروع ہو رہی ہے…"),

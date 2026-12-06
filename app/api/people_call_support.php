@@ -29,6 +29,17 @@ function dost_call_read_request()
     return $request;
 }
 
+/**
+ * Friend Circle 1:1 calls send circle_direct = true. People (18+) calls never send it, so their
+ * request shape and authorization are unchanged.
+ */
+function dost_call_request_is_circle($request)
+{
+    return is_array($request)
+        && isset($request['circle_direct'])
+        && $request['circle_direct'] === true;
+}
+
 function dost_call_bearer_token()
 {
     $authorization = isset($_SERVER['HTTP_AUTHORIZATION']) && is_string($_SERVER['HTTP_AUTHORIZATION'])
@@ -426,6 +437,66 @@ function dost_call_valid_context($call, $chat, $uid, $now, $requireRinging)
         && ($call['status'] !== 'ringing' || $call['ringExpiresAt'] > $now);
 }
 
+/**
+ * A Friend Circle call lives at circleDirectChats/{chatId}/calls/{callId}. The chat id must be the
+ * two sorted member uids joined by "_", and caller and callee must be exactly those two members.
+ * There is no age-group check: Circle friends of any age can call each other.
+ */
+function dost_circle_call_valid_context($call, $chat, $uid, $chatId, $now, $requireRinging)
+{
+    if (!is_array($call) || !is_array($chat)
+        || !isset($chat['members'], $call['callerUid'], $call['calleeUid'],
+            $call['status'], $call['expiresAt'], $call['ringExpiresAt'])
+        || (array_key_exists('mediaType', $call)
+            && !in_array($call['mediaType'], array('audio', 'video'), true))
+        || !is_array($chat['members'])
+        || count($chat['members']) !== 2
+        || !is_string($chat['members'][0])
+        || !is_string($chat['members'][1])
+        || $chat['members'][0] === $chat['members'][1]
+        || strcmp($chat['members'][0], $chat['members'][1]) >= 0
+        || !is_string($chatId)
+        || $chatId !== $chat['members'][0] . '_' . $chat['members'][1]
+        || !is_string($call['callerUid'])
+        || !is_string($call['calleeUid'])
+        || !in_array($call['callerUid'], $chat['members'], true)
+        || !in_array($call['calleeUid'], $chat['members'], true)
+        || $call['callerUid'] === $call['calleeUid']
+        || !in_array($uid, array($call['callerUid'], $call['calleeUid']), true)
+        || !is_int($call['expiresAt'])
+        || $call['expiresAt'] <= $now
+        || !is_int($call['ringExpiresAt'])
+    ) {
+        return false;
+    }
+    if ($requireRinging) {
+        return $call['status'] === 'ringing' && $call['ringExpiresAt'] > $now;
+    }
+    return in_array($call['status'], array('ringing', 'accepted'), true)
+        && ($call['status'] !== 'ringing' || $call['ringExpiresAt'] > $now);
+}
+
+/** Both people must still have accepted each other as Circle contacts. */
+function dost_circle_call_contacts_accepted($forward, $reverse)
+{
+    return is_array($forward) && is_array($reverse)
+        && isset($forward['status'], $reverse['status'])
+        && $forward['status'] === 'accepted'
+        && $reverse['status'] === 'accepted';
+}
+
+/** The caller name shown on the incoming-call screen comes from the caller's Circle name card. */
+function dost_circle_call_caller_name($card)
+{
+    $name = is_array($card) && isset($card['displayName']) && is_string($card['displayName'])
+        ? trim($card['displayName'])
+        : '';
+    if ($name === '' || strlen($name) > 180) {
+        return 'Dost user';
+    }
+    return $name;
+}
+
 function dost_call_user_is_eligible($projectId, $serviceToken, $uid, $now)
 {
     $response = dost_call_http_json(
@@ -652,4 +723,126 @@ function dost_call_rate_limit_allows($key, $limit, $windowSeconds, $now)
     flock($handle, LOCK_UN);
     fclose($handle);
     return $allowed;
+}
+
+/**
+ * Authorizes a Friend Circle 1:1 call (push or ICE servers). Requires: a signed-in participant,
+ * a valid Circle cohort claim for both people (unverified, teen or adult; no age matching),
+ * both Circle profiles, mutual accepted Circle contacts, and no block in either direction.
+ * It never reads or returns People (18+) data.
+ */
+function dost_circle_call_authorize($settings, $idToken, $chatId, $callId, $requireRinging, $rateLimitScope = '', $rateLimit = 0)
+{
+    $identity = dost_call_http_json(
+        'POST',
+        'https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' . rawurlencode($settings['api_key']),
+        array(),
+        array('idToken' => $idToken)
+    );
+    if ($identity === false || $identity['status'] !== 200
+        || !isset($identity['body']['users'][0]['localId'])
+        || !is_string($identity['body']['users'][0]['localId'])
+    ) {
+        return array('status' => 401, 'message' => 'Sign-in required');
+    }
+    $uid = $identity['body']['users'][0]['localId'];
+    if (preg_match('/\A[A-Za-z0-9:_-]{1,128}\z/', $uid) !== 1) {
+        return array('status' => 401, 'message' => 'Sign-in required');
+    }
+    if ($rateLimitScope !== ''
+        && !dost_call_rate_limit_allows('uid:' . $uid . ':circle-' . $rateLimitScope, $rateLimit, 60, time())
+    ) {
+        return array('status' => 429, 'message' => 'Too many call requests');
+    }
+    $serviceToken = dost_call_service_account_token($settings['credentials']);
+    if (!is_string($serviceToken)) {
+        error_log('Dost Circle call service account token exchange failed.');
+        return array('status' => 503, 'message' => 'Circle calling is unavailable');
+    }
+    $chatPath = 'circleDirectChats/' . $chatId;
+    $callResponse = dost_call_firestore_get($settings['project_id'], $serviceToken, $chatPath . '/calls/' . $callId);
+    $chatResponse = dost_call_firestore_get($settings['project_id'], $serviceToken, $chatPath);
+    if ($callResponse === false || $chatResponse === false
+        || $callResponse['status'] !== 200 || $chatResponse['status'] !== 200
+    ) {
+        if ($callResponse !== false && $chatResponse !== false
+            && ($callResponse['status'] === 404 || $chatResponse['status'] === 404)
+        ) {
+            return array('status' => 403, 'message' => 'This call is not available');
+        }
+        error_log('Dost Circle call authorization could not read Firestore.');
+        return array('status' => 503, 'message' => 'Circle calling is unavailable');
+    }
+    $call = dost_call_document_fields($callResponse);
+    $chat = dost_call_document_fields($chatResponse);
+    if (!dost_circle_call_valid_context($call, $chat, $uid, $chatId, time(), $requireRinging)) {
+        return array('status' => 403, 'message' => 'This call is not available');
+    }
+    $callerUid = $call['callerUid'];
+    $calleeUid = $call['calleeUid'];
+    foreach (array($callerUid, $calleeUid) as $memberUid) {
+        if (dost_call_user_circle_cohort($settings['project_id'], $serviceToken, $memberUid) === '') {
+            return array('status' => 403, 'message' => 'This call is not available');
+        }
+        $profileResponse = dost_call_firestore_get(
+            $settings['project_id'],
+            $serviceToken,
+            'circleProfiles/' . $memberUid
+        );
+        if ($profileResponse === false) {
+            error_log('Dost Circle call authorization could not read a Circle profile.');
+            return array('status' => 503, 'message' => 'Circle calling is unavailable');
+        }
+        $profile = dost_call_document_fields($profileResponse);
+        if ($profileResponse['status'] !== 200 || ($profile['uid'] ?? '') !== $memberUid) {
+            return array('status' => 403, 'message' => 'This call is not available');
+        }
+    }
+    $forward = dost_call_firestore_get(
+        $settings['project_id'],
+        $serviceToken,
+        'circleContacts/' . $callerUid . '/contacts/' . $calleeUid
+    );
+    $reverse = dost_call_firestore_get(
+        $settings['project_id'],
+        $serviceToken,
+        'circleContacts/' . $calleeUid . '/contacts/' . $callerUid
+    );
+    if ($forward === false || $reverse === false) {
+        error_log('Dost Circle call authorization could not read Circle contacts.');
+        return array('status' => 503, 'message' => 'Circle calling is unavailable');
+    }
+    if ($forward['status'] !== 200 || $reverse['status'] !== 200
+        || !dost_circle_call_contacts_accepted(
+            dost_call_document_fields($forward),
+            dost_call_document_fields($reverse)
+        )
+    ) {
+        return array('status' => 403, 'message' => 'This call is not available');
+    }
+    foreach (array(
+        'peopleBlocks/' . $callerUid . '/blockedUsers/' . $calleeUid,
+        'peopleBlocks/' . $calleeUid . '/blockedUsers/' . $callerUid
+    ) as $blockPath) {
+        $blockResponse = dost_call_firestore_get($settings['project_id'], $serviceToken, $blockPath);
+        if ($blockResponse === false) {
+            error_log('Dost Circle call authorization could not check block state.');
+            return array('status' => 503, 'message' => 'Circle calling is unavailable');
+        }
+        if ($blockResponse['status'] === 200) {
+            return array('status' => 403, 'message' => 'This call is not available');
+        }
+        if ($blockResponse['status'] !== 404) {
+            error_log('Dost Circle call authorization received an unexpected block lookup response.');
+            return array('status' => 503, 'message' => 'Circle calling is unavailable');
+        }
+    }
+    return array(
+        'status' => 200,
+        'uid' => $uid,
+        'peer_uid' => $uid === $callerUid ? $calleeUid : $callerUid,
+        'call' => $call,
+        'chat' => $chat,
+        'service_token' => $serviceToken
+    );
 }

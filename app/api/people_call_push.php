@@ -20,15 +20,26 @@ if ($settings === false) {
     error_log('Dost People call push is not configured.');
     dost_call_respond(503, array('error' => 'People calling is not configured'));
 }
-$authorization = dost_call_authorize(
-    $settings,
-    $idToken,
-    $request['chat_id'],
-    $request['call_id'],
-    true,
-    'push',
-    10
-);
+$isCircle = dost_call_request_is_circle($request);
+$authorization = $isCircle
+    ? dost_circle_call_authorize(
+        $settings,
+        $idToken,
+        $request['chat_id'],
+        $request['call_id'],
+        true,
+        'push',
+        10
+    )
+    : dost_call_authorize(
+        $settings,
+        $idToken,
+        $request['chat_id'],
+        $request['call_id'],
+        true,
+        'push',
+        10
+    );
 if ($authorization['status'] !== 200) {
     dost_call_respond($authorization['status'], array('error' => $authorization['message']));
 }
@@ -37,7 +48,8 @@ $devices = dost_call_http_json(
     'GET',
     dost_call_firestore_url(
         $settings['project_id'],
-        'peopleCallTokens/' . $peerUid . '/devices',
+        // Circle users of any age register their device in peopleMessageTokens; peopleCallTokens is 18+ only.
+        ($isCircle ? 'peopleMessageTokens/' : 'peopleCallTokens/') . $peerUid . '/devices',
         'pageSize=100'
     ),
     array('Authorization: Bearer ' . $authorization['service_token'])
@@ -52,18 +64,31 @@ $documents = isset($devices['body']['documents']) && is_array($devices['body']['
 if (count($documents) === 0) {
     dost_call_respond(503, array('error' => 'The other person has no registered call device'));
 }
-$profileSnapshots = isset($authorization['chat']['memberProfiles'])
-    && is_array($authorization['chat']['memberProfiles'])
-    ? $authorization['chat']['memberProfiles']
-    : array();
-$callerSnapshot = isset($profileSnapshots[$authorization['uid']]) && is_array($profileSnapshots[$authorization['uid']])
-    ? $profileSnapshots[$authorization['uid']]
-    : array();
-$callerName = isset($callerSnapshot['displayName']) && is_string($callerSnapshot['displayName'])
-    ? trim($callerSnapshot['displayName'])
-    : 'Dost user';
-if ($callerName === '' || strlen($callerName) > 180) {
-    $callerName = 'Dost user';
+if ($isCircle) {
+    $cardResponse = dost_call_firestore_get(
+        $settings['project_id'],
+        $authorization['service_token'],
+        'circleProfileCards/' . $authorization['uid']
+    );
+    $callerName = dost_circle_call_caller_name(
+        $cardResponse !== false && $cardResponse['status'] === 200
+            ? dost_call_document_fields($cardResponse)
+            : array()
+    );
+} else {
+    $profileSnapshots = isset($authorization['chat']['memberProfiles'])
+        && is_array($authorization['chat']['memberProfiles'])
+        ? $authorization['chat']['memberProfiles']
+        : array();
+    $callerSnapshot = isset($profileSnapshots[$authorization['uid']]) && is_array($profileSnapshots[$authorization['uid']])
+        ? $profileSnapshots[$authorization['uid']]
+        : array();
+    $callerName = isset($callerSnapshot['displayName']) && is_string($callerSnapshot['displayName'])
+        ? trim($callerSnapshot['displayName'])
+        : 'Dost user';
+    if ($callerName === '' || strlen($callerName) > 180) {
+        $callerName = 'Dost user';
+    }
 }
 $callType = $authorization['call']['mediaType'] ?? 'audio';
 $serviceToken = dost_call_service_account_token($settings['credentials']);
@@ -87,7 +112,7 @@ foreach ($documents as $document) {
         'message' => array(
             'token' => $token,
             'data' => array(
-                'type' => 'people_call',
+                'type' => $isCircle ? 'circle_call' : 'people_call',
                 'chat_id' => $request['chat_id'],
                 'call_id' => $request['call_id'],
                 'caller_uid' => $authorization['uid'],

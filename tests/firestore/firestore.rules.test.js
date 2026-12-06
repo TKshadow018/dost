@@ -2801,3 +2801,174 @@ test("Circle profile cards show a contact's name to their contacts only", async 
   await assertFails(getDoc(doc(bob, "circleProfileCards/alice")));
   await assertSucceeds(deleteDoc(doc(bob, "circleProfileCards/bob")));
 });
+
+async function seedCircleDirectChat(firstUid, secondUid) {
+  const members = [firstUid, secondUid].sort();
+  const chatId = `${members[0]}_${members[1]}`;
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), `circleDirectChats/${chatId}`), {
+      members,
+      createdBy: members[0],
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      lastMessage: "",
+      lastMessageSenderUid: "",
+      lastMessageAt: new Date(),
+      lastMessageId: "",
+    });
+  });
+  return chatId;
+}
+
+const circleCandidate = (expiresAt) => ({
+  sdp: "candidate:1 1 UDP 1 192.0.2.1 5000 typ host",
+  sdpMid: "0",
+  sdpMLineIndex: 0,
+  createdAt: serverTimestamp(),
+  expiresAt,
+});
+
+test("Circle friends of any age can ring, answer and end audio and video calls", async () => {
+  // A parent (adult) and a child (teen) are mutual Circle contacts with a 1:1 chat.
+  await seedMutualCircleContacts("child", "parent");
+  await seedCircleProfile("child", "teen");
+  const chatId = await seedCircleDirectChat("parent", "child");
+  const parent = user("parent");
+  const child = testEnv.authenticatedContext("child", { dostAgeCohort: "teen" }).firestore();
+  const expiresAt = new Date(Date.now() + 3_000_000);
+
+  const audioRef = doc(parent, `circleDirectChats/${chatId}/calls/audio-1`);
+  await assertSucceeds(setDoc(audioRef, callOffer({ callerUid: "parent", calleeUid: "child", expiresAt })));
+  await assertSucceeds(getDoc(doc(child, `circleDirectChats/${chatId}/calls/audio-1`)));
+  // Candidates: each side writes only its own list.
+  await assertSucceeds(setDoc(
+    doc(parent, `circleDirectChats/${chatId}/calls/audio-1/callerCandidates/c1`),
+    circleCandidate(expiresAt),
+  ));
+  await assertFails(setDoc(
+    doc(child, `circleDirectChats/${chatId}/calls/audio-1/callerCandidates/forged`),
+    circleCandidate(expiresAt),
+  ));
+  await assertSucceeds(setDoc(
+    doc(child, `circleDirectChats/${chatId}/calls/audio-1/calleeCandidates/c2`),
+    circleCandidate(expiresAt),
+  ));
+  await assertSucceeds(getDocs(collection(child, `circleDirectChats/${chatId}/calls/audio-1/callerCandidates`)));
+  await assertFails(updateDoc(doc(parent, `circleDirectChats/${chatId}/calls/audio-1/callerCandidates/c1`), { sdp: "x" }));
+  // The caller cannot answer its own call; the callee can.
+  await assertFails(updateDoc(audioRef, {
+    status: "accepted",
+    answer: { type: "answer", sdp: "v=0\r\nanswer" },
+    updatedAt: serverTimestamp(),
+  }));
+  await assertSucceeds(updateDoc(doc(child, `circleDirectChats/${chatId}/calls/audio-1`), {
+    status: "accepted",
+    answer: { type: "answer", sdp: "v=0\r\nanswer" },
+    updatedAt: serverTimestamp(),
+  }));
+  await assertSucceeds(updateDoc(doc(child, `circleDirectChats/${chatId}/calls/audio-1`), {
+    status: "ended",
+    updatedAt: serverTimestamp(),
+  }));
+  await assertFails(updateDoc(audioRef, { status: "ringing", updatedAt: serverTimestamp() }));
+
+  // Video: the teen calls the adult, who declines.
+  const videoRef = doc(child, `circleDirectChats/${chatId}/calls/video-1`);
+  await assertSucceeds(setDoc(videoRef, callOffer({ callerUid: "child", calleeUid: "parent", mediaType: "video" })));
+  await assertFails(updateDoc(videoRef, { mediaType: "audio", updatedAt: serverTimestamp() }));
+  await assertFails(updateDoc(videoRef, { status: "rejected", updatedAt: serverTimestamp() }));
+  await assertSucceeds(updateDoc(doc(parent, `circleDirectChats/${chatId}/calls/video-1`), {
+    status: "rejected",
+    updatedAt: serverTimestamp(),
+  }));
+  // The caller can cancel a ringing call.
+  const cancelRef = doc(parent, `circleDirectChats/${chatId}/calls/cancel-1`);
+  await assertSucceeds(setDoc(cancelRef, callOffer({ callerUid: "parent", calleeUid: "child", mediaType: "video" })));
+  await assertSucceeds(updateDoc(cancelRef, { status: "cancelled", updatedAt: serverTimestamp() }));
+
+  // Unverified Circle users can call too.
+  await seedMutualCircleContacts("una", "vic");
+  await seedCircleProfile("una", "unverified");
+  await seedCircleProfile("vic", "unverified");
+  const unaChat = await seedCircleDirectChat("una", "vic");
+  await assertSucceeds(setDoc(
+    doc(unverifiedUser("una"), `circleDirectChats/${unaChat}/calls/u1`),
+    callOffer({ callerUid: "una", calleeUid: "vic" }),
+  ));
+});
+
+test("Circle calls reject outsiders, forged shapes, non-contacts and blocked people", async () => {
+  await seedMutualCircleContacts("alice", "bob");
+  const chatId = await seedCircleDirectChat("alice", "bob");
+  const alice = user("alice");
+  const callPath = (id) => `circleDirectChats/${chatId}/calls/${id}`;
+
+  // Outsiders can neither create nor read.
+  await assertFails(setDoc(doc(user("mallory"), callPath("forged")), callOffer({ callerUid: "mallory", calleeUid: "bob" })));
+  await assertSucceeds(setDoc(doc(alice, callPath("ok")), callOffer()));
+  await assertFails(getDoc(doc(user("mallory"), callPath("ok"))));
+  await assertFails(getDocs(collection(user("mallory"), `${callPath("ok")}/callerCandidates`)));
+  // Caller must be the signed-in user; callee must be the other member.
+  await assertFails(setDoc(doc(alice, callPath("spoof")), callOffer({ callerUid: "bob", calleeUid: "alice" })));
+  await assertFails(setDoc(doc(alice, callPath("self")), callOffer({ callerUid: "alice", calleeUid: "alice" })));
+  await assertFails(setDoc(doc(alice, callPath("other")), callOffer({ callerUid: "alice", calleeUid: "mallory" })));
+  // Media type is required and limited; ring and call windows are bounded.
+  await assertFails(setDoc(doc(alice, callPath("screen")), callOffer({ mediaType: "screen" })));
+  const noMedia = callOffer();
+  delete noMedia.mediaType;
+  await assertFails(setDoc(doc(alice, callPath("nomedia")), noMedia));
+  await assertFails(setDoc(doc(alice, callPath("expired")), callOffer({ ringExpiresAt: new Date(Date.now() - 1_000) })));
+  await assertFails(setDoc(doc(alice, callPath("long")), callOffer({ expiresAt: new Date(Date.now() + 2 * 3_600_000) })));
+  // Nobody can delete call docs.
+  await assertFails(deleteDoc(doc(alice, callPath("ok"))));
+
+  // A call in a chat doc that does not exist fails.
+  await seedMutualCircleContacts("alice", "carol");
+  await assertFails(setDoc(doc(alice, "circleDirectChats/alice_carol/calls/c1"), callOffer({ calleeUid: "carol" })));
+
+  // Once they are no longer mutual contacts, new calls and answers are denied.
+  await assertSucceeds(setDoc(doc(alice, callPath("pending")), callOffer()));
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await deleteDoc(doc(context.firestore(), "circleContacts/bob/contacts/alice"));
+  });
+  await assertFails(setDoc(doc(alice, callPath("after-unfriend")), callOffer()));
+  await assertFails(updateDoc(doc(user("bob"), callPath("pending")), {
+    status: "accepted",
+    answer: { type: "answer", sdp: "v=0\r\nanswer" },
+    updatedAt: serverTimestamp(),
+  }));
+  // Declining is still allowed so the ring stops.
+  await assertSucceeds(updateDoc(doc(user("bob"), callPath("pending")), {
+    status: "rejected",
+    updatedAt: serverTimestamp(),
+  }));
+
+  // A block in either direction stops all call signaling and reads.
+  await seedMutualCircleContacts("alice", "bob");
+  await assertSucceeds(setDoc(doc(alice, callPath("before-block")), callOffer()));
+  await assertSucceeds(setDoc(doc(user("bob"), "peopleBlocks/bob/blockedUsers/alice"), { createdAt: serverTimestamp() }));
+  await assertFails(setDoc(doc(alice, callPath("blocked")), callOffer()));
+  await assertFails(getDoc(doc(alice, callPath("before-block"))));
+  await assertFails(setDoc(
+    doc(alice, `${callPath("before-block")}/callerCandidates/c1`),
+    circleCandidate(new Date(Date.now() + 3_000_000)),
+  ));
+});
+
+test("Circle calls do not open People (18+) calls or data to minors", async () => {
+  await seedChat();
+  await seedMutualCircleContacts("alice", "teenie");
+  await seedCircleProfile("teenie", "teen");
+  const teen = testEnv.authenticatedContext("teenie", { dostAgeCohort: "teen" }).firestore();
+  // A teen cannot use the People call path or People chats.
+  await assertFails(setDoc(doc(teen, "peopleChats/alice-bob/calls/teen-call"), callOffer({ callerUid: "teenie", calleeUid: "bob" })));
+  await assertFails(getDoc(doc(teen, "peopleChats/alice-bob")));
+  // People call tokens stay 18+ only.
+  await assertFails(setDoc(doc(teen, "peopleCallTokens/teenie/devices/d1"), {
+    token: "fcm-registration-token".padEnd(64, "t"),
+    updatedAt: serverTimestamp(),
+  }));
+  // A People-style call doc in a Circle chat that the teen isn't in is still denied.
+  const chatId = await seedCircleDirectChat("alice", "bob");
+  await assertFails(setDoc(doc(teen, `circleDirectChats/${chatId}/calls/x`), callOffer({ callerUid: "teenie", calleeUid: "bob" })));
+});
