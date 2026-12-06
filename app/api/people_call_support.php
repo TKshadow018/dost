@@ -726,7 +726,7 @@ function dost_call_rate_limit_allows($key, $limit, $windowSeconds, $now)
 }
 
 /**
- * Authorizes a Friend Circle 1:1 call (push or ICE servers). Requires: a signed-in participant,
+ * Authorizes a Friend Circle 1:1 call push (Circle calls are STUN-only; no ICE endpoint). Requires: a signed-in participant,
  * a valid Circle cohort claim for both people (unverified, teen or adult; no age matching),
  * both Circle profiles, mutual accepted Circle contacts, and no block in either direction.
  * It never reads or returns People (18+) data.

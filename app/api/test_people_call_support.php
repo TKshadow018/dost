@@ -195,7 +195,7 @@ $acceptedCircleCall['status'] = 'accepted';
 dost_call_test_assert(
     !dost_circle_call_valid_context($acceptedCircleCall, $circleChat, 'parent', 'child_parent', $now, true)
     && dost_circle_call_valid_context($acceptedCircleCall, $circleChat, 'parent', 'child_parent', $now, false),
-    'Push needs a ringing Circle call; ICE servers also work once it is accepted.'
+    'Push needs a ringing Circle call; an accepted call is still a valid context.'
 );
 $expiredCircleCall = $circleCall;
 $expiredCircleCall['expiresAt'] = $now - 1;

@@ -98,16 +98,11 @@ internal class PeopleCallApiClient(
         )
     }
 
-    suspend fun iceServers(
-        uid: String,
-        chatId: String,
-        callId: String,
-        circle: Boolean = false
-    ): List<PeopleIceServer> {
+    suspend fun iceServers(uid: String, chatId: String, callId: String): List<PeopleIceServer> {
         val response = post(
             uid,
             "people_call_ice_servers.php",
-            callRequest(chatId, callId, circle)
+            JSONObject().put("chat_id", chatId).put("call_id", callId)
         )
         val servers = response.optJSONArray("ice_servers")
             ?: throw IOException("The call service returned no ICE server configuration.")

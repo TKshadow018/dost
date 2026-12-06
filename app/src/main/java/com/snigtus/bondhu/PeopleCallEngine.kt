@@ -113,6 +113,7 @@ internal class PeopleCallEngine(context: Context) {
     private var remoteCandidatesListener: ListenerRegistration? = null
     private var callTimeoutJob: Job? = null
     private var durationJob: Job? = null
+    private var connectTimeoutJob: Job? = null
     private var activeUid = ""
     private var activeChatId = ""
     private var activeCallId = ""
@@ -281,6 +282,7 @@ internal class PeopleCallEngine(context: Context) {
             )
             mutableState.value = mutableState.value.copy(message = "Connecting…")
             scheduleCallLimit(call.expiresAtMillis)
+            if (activeCircle) scheduleConnectTimeout(CIRCLE_CONNECT_TIMEOUT_MILLIS)
         } catch (error: Exception) {
             if (error is CancellationException) throw error
             failActiveCall(error)
@@ -314,21 +316,14 @@ internal class PeopleCallEngine(context: Context) {
     }
 
     /**
-     * ICE servers come from people_call_ice_servers.php (the server adds TURN when it is configured;
-     * the Cloudflare TURN work plugs in there). People calls keep their existing behaviour and fail
-     * when no TURN server is available. Friend Circle calls fall back to direct (STUN-only)
-     * connections when the server says relay is not configured, so they work on most Wi-Fi now and
-     * pick up TURN automatically once it is live.
+     * People calls keep their existing ICE path (people_call_ice_servers.php). Friend Circle calls
+     * are STUN-only and peer-to-peer: no relay and no ICE endpoint call. The STUN servers are added
+     * in [iceConfiguration]. A Circle call that can't connect directly fails with "Couldn't connect"
+     * after [CIRCLE_CONNECT_TIMEOUT_MILLIS] instead of hanging.
      */
     private suspend fun loadIceServers(uid: String, chatId: String, callId: String): List<PeopleIceServer> {
-        if (!activeCircle) return repository.callIceServers(uid, chatId, callId)
-        return try {
-            repository.callIceServers(uid, chatId, callId, circle = true)
-        } catch (error: PeopleApiStatusException) {
-            if (error.status != 503) throw error
-            Log.w(TAG, "No TURN relay is configured; using a direct Circle call connection.")
-            emptyList()
-        }
+        if (activeCircle) return emptyList()
+        return repository.callIceServers(uid, chatId, callId)
     }
 
     fun setMuted(muted: Boolean) {
@@ -520,8 +515,7 @@ internal class PeopleCallEngine(context: Context) {
                     .createIceServer()
             }
         }
-        // Circle calls also use public STUN so direct connections work across most home routers
-        // until (and alongside) TURN relay. People calls are unchanged.
+        // Circle calls are STUN-only and peer-to-peer (no TURN relay). People calls are unchanged.
         val stunServers = if (activeCircle) {
             listOf(PeerConnection.IceServer.builder(CIRCLE_STUN_URLS).createIceServer())
         } else {
@@ -541,14 +535,18 @@ internal class PeopleCallEngine(context: Context) {
             when (state) {
                 PeerConnection.IceConnectionState.CONNECTED,
                 PeerConnection.IceConnectionState.COMPLETED -> markConnected()
-                PeerConnection.IceConnectionState.DISCONNECTED -> {
+                PeerConnection.IceConnectionState.DISCONNECTED -> scope.launch {
                     mutableState.value = mutableState.value.copy(
                         phase = PeopleCallPhase.CONNECTING,
                         message = "Reconnecting…"
                     )
+                    if (activeCircle) scheduleConnectTimeout(CIRCLE_RECONNECT_TIMEOUT_MILLIS)
                 }
                 PeerConnection.IceConnectionState.FAILED -> scope.launch {
-                    failActiveCall(IOException("The network connection was lost."))
+                    failActiveCall(IOException(
+                        if (activeCircle && callStartedAtMillis == 0L) CIRCLE_COULD_NOT_CONNECT
+                        else "The network connection was lost."
+                    ))
                 }
                 else -> Unit
             }
@@ -669,6 +667,10 @@ internal class PeopleCallEngine(context: Context) {
                         phase = PeopleCallPhase.CONNECTING,
                         message = "Connecting…"
                     )
+                    if (activeCircle) {
+                        scheduleCallLimit(call.expiresAtMillis)
+                        scheduleConnectTimeout(CIRCLE_CONNECT_TIMEOUT_MILLIS)
+                    }
                 } finally {
                     settingRemoteDescription = false
                 }
@@ -717,8 +719,23 @@ internal class PeopleCallEngine(context: Context) {
         }
     }
 
+    /** Ends a Circle call cleanly with "Couldn't connect" if media never (re)connects in time. */
+    private fun scheduleConnectTimeout(timeoutMillis: Long) {
+        connectTimeoutJob?.cancel()
+        val callId = activeCallId
+        connectTimeoutJob = scope.launch {
+            delay(timeoutMillis)
+            if (callId != activeCallId || mutableState.value.phase != PeopleCallPhase.CONNECTING) return@launch
+            failActiveCall(IOException(
+                if (callStartedAtMillis == 0L) CIRCLE_COULD_NOT_CONNECT else CIRCLE_CALL_DROPPED
+            ))
+        }
+    }
+
     private fun markConnected() {
         if (activeCallId.isBlank()) return
+        connectTimeoutJob?.cancel()
+        connectTimeoutJob = null
         if (callStartedAtMillis == 0L) {
             callStartedAtMillis = System.currentTimeMillis()
             durationJob?.cancel()
@@ -778,6 +795,8 @@ internal class PeopleCallEngine(context: Context) {
         mediaSessionId += 1
         callTimeoutJob?.cancel()
         callTimeoutJob = null
+        connectTimeoutJob?.cancel()
+        connectTimeoutJob = null
         durationJob?.cancel()
         durationJob = null
         callListener?.remove()
@@ -948,6 +967,11 @@ internal class PeopleCallEngine(context: Context) {
         const val VIDEO_WIDTH = 640
         const val VIDEO_HEIGHT = 480
         const val VIDEO_FPS = 24
+        const val CIRCLE_CONNECT_TIMEOUT_MILLIS = 30_000L
+        const val CIRCLE_RECONNECT_TIMEOUT_MILLIS = 20_000L
+        const val CIRCLE_COULD_NOT_CONNECT =
+            "Couldn't connect. Direct calls can fail on some mobile or office networks. Try Wi-Fi and call again."
+        const val CIRCLE_CALL_DROPPED = "The call dropped and couldn't reconnect."
         val CIRCLE_STUN_URLS = listOf(
             "stun:stun.l.google.com:19302",
             "stun:stun1.l.google.com:19302"
