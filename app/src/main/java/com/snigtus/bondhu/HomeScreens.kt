@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.*
 import androidx.compose.foundation.text.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Article
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Explore
@@ -57,10 +58,13 @@ import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
 
-internal enum class MainTab { CHATS, DISCOVER, PROFILE }
+internal enum class MainTab { CHATS, DISCOVER, POSTS, PROFILE }
 
 internal fun mainNavigationTabs(exploreEnabled: Boolean): List<MainTab> =
     MainTab.values().filter { exploreEnabled || it != MainTab.DISCOVER }
+
+internal fun mainNavigationSelectedTab(selectedTab: MainTab, exploreEnabled: Boolean): MainTab =
+    if (!exploreEnabled && selectedTab == MainTab.DISCOVER) MainTab.CHATS else selectedTab
 
 internal fun shouldShowExploreDisabledState(exploreEnabled: Boolean, circleOnly: Boolean): Boolean =
     !exploreEnabled && !circleOnly
@@ -1300,6 +1304,12 @@ internal fun MainNavigationScaffold(
                             AppLanguage.ENGLISH -> "Discover"
 
                             AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Discover")}
+                        MainTab.POSTS -> when (language) {
+                            AppLanguage.BANGLA -> "পোস্ট"
+                            AppLanguage.HINDI -> "पोस्ट"
+                            AppLanguage.ENGLISH -> "Posts"
+
+                            AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Posts")}
                         MainTab.PROFILE -> when (language) {
                             AppLanguage.BANGLA -> "প্রোফাইল"
                             AppLanguage.HINDI -> "प्रोफ़ाइल"
@@ -1315,6 +1325,7 @@ internal fun MainNavigationScaffold(
                                 imageVector = when (tab) {
                                     MainTab.CHATS -> Icons.Filled.ChatBubbleOutline
                                     MainTab.DISCOVER -> Icons.Filled.Explore
+                                    MainTab.POSTS -> Icons.Filled.Article
                                     MainTab.PROFILE -> Icons.Filled.AccountCircle
                                 },
                                 contentDescription = label
@@ -2549,31 +2560,36 @@ private fun themePresetDescription(preset: DostThemePreset, language: AppLanguag
         AppLanguage.HINDI -> "मैसेंजर सूची • नीले संदेश"
         AppLanguage.ENGLISH -> "Messenger-style list and blue bubbles"
 
-        AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Messenger-style list and blue bubbles")}
+        AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Messenger-style list and blue bubbles")} +
+        " · " + postsText(language, "Messenger-inspired blue feed and spacious cards")
     DostThemePreset.VIBER -> when (language) {
         AppLanguage.BANGLA -> "ভাইবারের বেগুনি • গোলাকার বার্তা"
         AppLanguage.HINDI -> "वाइबर बैंगनी • गोल संदेश"
         AppLanguage.ENGLISH -> "Viber-style violet and rounded bubbles"
 
-        AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Viber-style violet and rounded bubbles")}
+        AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Viber-style violet and rounded bubbles")} +
+        " · " + postsText(language, "Viber-inspired violet feed with outlined cards")
     DostThemePreset.WHATSAPP -> when (language) {
         AppLanguage.BANGLA -> "হোয়াটসঅ্যাপ সবুজ • হালকা চ্যাট"
         AppLanguage.HINDI -> "व्हाट्सऐप हरा • हल्की चैट"
         AppLanguage.ENGLISH -> "WhatsApp-style green and light chat"
 
-        AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "WhatsApp-style green and light chat")}
+        AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "WhatsApp-style green and light chat")} +
+        " · " + postsText(language, "WhatsApp-inspired green header and compact cards")
     DostThemePreset.PURE_BLACK -> when (language) {
         AppLanguage.BANGLA -> "বিশুদ্ধ কালো • সাদাকালো"
         AppLanguage.HINDI -> "शुद्ध काला • मोनोक्रोम"
         AppLanguage.ENGLISH -> "True black • monochrome"
 
-        AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "True black • monochrome")}
+        AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "True black • monochrome")} +
+        " · " + postsText(language, "Pure black feed with quiet monochrome cards")
     DostThemePreset.APPLE_MESSAGES -> when (language) {
         AppLanguage.BANGLA -> "মেসেজেস নীল • iMessage বার্তা"
         AppLanguage.HINDI -> "मैसेजेस नीला • iMessage संदेश"
         AppLanguage.ENGLISH -> "Messages-style list and iMessage bubbles"
 
-        AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Messages-style list and iMessage bubbles")}
+        AppLanguage.JAPANESE, AppLanguage.URDU -> JaUrCatalog.translate(language, "Messages-style list and iMessage bubbles")} +
+        " · " + postsText(language, "Apple Messages-inspired grouped cards and blue actions")
 }
 
 @Composable

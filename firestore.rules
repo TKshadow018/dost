@@ -88,6 +88,78 @@ service cloud.firestore {
         && !exists(blockPath(secondUid, firstUid));
     }
 
+    function postPath(postId) {
+      return /databases/$(database)/documents/posts/$(postId);
+    }
+
+    function postReadable(data) {
+      return signedIn()
+        && (
+          (data.authorUid == request.auth.uid && data.status == 'uploading')
+          || (data.status == 'published'
+            && (
+              data.authorUid == request.auth.uid
+              || (data.audience == 'public'
+                && neitherBlocked(request.auth.uid, data.authorUid))
+              || (data.audience == 'circle'
+                && request.auth.uid in data.circleUids
+                && mutualCircleContacts(request.auth.uid, data.authorUid)
+                && neitherBlocked(request.auth.uid, data.authorUid))
+            ))
+        );
+    }
+
+    function validPostAuthorName(uid, audience, name) {
+      return name == 'Dost user'
+        || (audience == 'public'
+          && hasProfile(uid)
+          && profile(uid).isPublic == true
+          && profile(uid).displayName == name)
+        || (audience == 'circle'
+          && exists(/databases/$(database)/documents/circleProfileCards/$(uid))
+          && get(/databases/$(database)/documents/circleProfileCards/$(uid)).data.displayName == name);
+    }
+
+    function validPostShape(data, authorUid) {
+      return data.keys().hasAll([
+          'authorUid', 'authorDisplayName', 'audience', 'circleUids', 'text',
+          'media', 'totalMediaBytes', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'authorUid', 'authorDisplayName', 'audience', 'circleUids', 'text',
+          'media', 'totalMediaBytes', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.authorUid == authorUid
+        && data.audience in ['circle', 'public']
+        && data.authorDisplayName is string
+        && data.authorDisplayName.size() <= 60
+        && validPostAuthorName(authorUid, data.audience, data.authorDisplayName)
+        && data.circleUids is list
+        && data.circleUids.size() <= 200
+        && authorUid in data.circleUids
+        && data.text is string
+        && data.text.size() <= 5000
+        && data.media is list
+        && data.media.size() <= 12
+        && data.totalMediaBytes is int
+        && data.totalMediaBytes >= 0
+        && data.totalMediaBytes <= 314572800
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function postCanInteract(postId) {
+      return exists(postPath(postId))
+        && postReadable(get(postPath(postId)).data)
+        && get(postPath(postId)).data.status == 'published';
+    }
+
+    function postCommentNameIsValid(postId, name) {
+      let post = get(postPath(postId)).data;
+      return name == 'Dost user'
+        || validPostAuthorName(request.auth.uid, post.audience, name);
+    }
+
     function circleGroupPath(groupId, unverified) {
       return unverified
         ? /databases/$(database)/documents/unverifiedCircleGroups/$(groupId)
@@ -765,6 +837,132 @@ service cloud.firestore {
         && request.resource.data.ageCohort == resource.data.ageCohort;
 
       allow delete: if signedIn() && request.auth.uid == uid;
+    }
+
+    match /posts/{postId} {
+      allow get: if signedIn() && (resource == null || postReadable(resource.data));
+      allow list: if false;
+      allow create: if signedIn()
+        && validPostShape(request.resource.data, request.auth.uid)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.status in ['uploading', 'published']
+        && (
+          (request.resource.data.media.size() == 0
+            && request.resource.data.totalMediaBytes == 0
+            && request.resource.data.status == 'published'
+            && request.resource.data.text.size() > 0)
+          || (request.resource.data.media.size() > 0
+            && request.resource.data.totalMediaBytes > 0
+            && request.resource.data.status == 'uploading')
+        );
+      allow update: if signedIn()
+        && resource.data.authorUid == request.auth.uid
+        && resource.data.status in ['uploading', 'published']
+        && validPostShape(request.resource.data, request.auth.uid)
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.status == resource.data.status
+        && request.resource.data.audience == resource.data.audience
+        && (request.resource.data.text.size() > 0 || request.resource.data.media.size() > 0)
+        && request.resource.data.circleUids == resource.data.circleUids
+        && request.resource.data.media == resource.data.media
+        && request.resource.data.totalMediaBytes == resource.data.totalMediaBytes
+        && request.resource.data.authorDisplayName == resource.data.authorDisplayName
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'updatedAt']);
+      allow delete: if false;
+
+      match /comments/{commentId} {
+        function validComment(data, authorUid) {
+          return data.keys().hasAll([
+              'authorUid', 'authorDisplayName', 'text', 'mentionUids', 'createdAt', 'updatedAt'
+            ])
+            && data.keys().hasOnly([
+              'authorUid', 'authorDisplayName', 'text', 'mentionUids', 'createdAt', 'updatedAt'
+            ])
+            && data.authorUid == authorUid
+            && data.authorDisplayName is string
+            && data.authorDisplayName.size() <= 60
+            && postCommentNameIsValid(postId, data.authorDisplayName)
+            && data.text is string
+            && data.text.size() > 0
+            && data.text.size() <= 1000
+            && data.mentionUids is list
+            && data.mentionUids.size() <= 10
+            && data.createdAt is timestamp
+            && data.updatedAt is timestamp;
+        }
+
+        allow get, list: if postCanInteract(postId);
+        allow create: if postCanInteract(postId)
+          && validComment(request.resource.data, request.auth.uid)
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedAt == request.time;
+        allow update: if postCanInteract(postId)
+          && resource.data.authorUid == request.auth.uid
+          && validComment(request.resource.data, request.auth.uid)
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.updatedAt == request.time
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'mentionUids', 'updatedAt']);
+        allow delete: if postCanInteract(postId) && resource.data.authorUid == request.auth.uid;
+      }
+
+      match /likes/{uid} {
+        allow get, list: if postCanInteract(postId);
+        allow create: if postCanInteract(postId)
+          && request.auth.uid == uid
+          && request.resource.data.keys().hasAll(['authorUid', 'createdAt'])
+          && request.resource.data.keys().hasOnly(['authorUid', 'createdAt'])
+          && request.resource.data.authorUid == request.auth.uid
+          && request.resource.data.createdAt == request.time;
+        allow delete: if postCanInteract(postId) && request.auth.uid == uid;
+        allow update: if false;
+      }
+    }
+
+    match /postBookmarks/{uid}/items/{postId} {
+      allow get, list: if signedIn() && request.auth.uid == uid;
+      allow create: if signedIn()
+        && request.auth.uid == uid
+        && postCanInteract(postId)
+        && request.resource.data.keys().hasAll(['postId', 'postAuthorUid', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['postId', 'postAuthorUid', 'createdAt'])
+        && request.resource.data.postId == postId
+        && request.resource.data.postAuthorUid == get(postPath(postId)).data.authorUid
+        && request.resource.data.createdAt == request.time;
+      allow delete: if signedIn() && request.auth.uid == uid;
+      allow update: if false;
+    }
+
+    match /postMutes/{uid}/authors/{authorUid} {
+      allow get, list: if signedIn() && request.auth.uid == uid;
+      allow create: if signedIn()
+        && request.auth.uid == uid
+        && authorUid != uid
+        && request.resource.data.keys().hasAll(['createdAt'])
+        && request.resource.data.keys().hasOnly(['createdAt'])
+        && request.resource.data.createdAt == request.time;
+      allow delete: if signedIn() && request.auth.uid == uid;
+      allow update: if false;
+    }
+
+    match /postReports/{reportId} {
+      allow create: if signedIn()
+        && request.resource.data.keys().hasAll([
+          'reporterUid', 'targetUid', 'postId', 'reason', 'createdAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'reporterUid', 'targetUid', 'postId', 'reason', 'createdAt'
+        ])
+        && request.resource.data.reporterUid == request.auth.uid
+        && request.resource.data.targetUid is string
+        && request.resource.data.targetUid != request.auth.uid
+        && request.resource.data.postId is string
+        && postCanInteract(request.resource.data.postId)
+        && get(postPath(request.resource.data.postId)).data.authorUid == request.resource.data.targetUid
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() > 0
+        && request.resource.data.reason.size() <= 500
+        && request.resource.data.createdAt == request.time;
+      allow get, list, update, delete: if false;
     }
 
     match /circleProfiles/{uid} {

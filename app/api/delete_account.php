@@ -3,6 +3,7 @@
 require_once __DIR__ . '/age_eligibility_support.php';
 require_once __DIR__ . '/account_deletion_support.php';
 require_once __DIR__ . '/archive_store.php';
+require_once __DIR__ . '/posts_support.php';
 
 header('Content-Type: application/json; charset=utf-8');
 
@@ -144,6 +145,15 @@ if ($accountLookup === false || $accountLookup['status'] !== 200
 
 // Firestore first: every step is idempotent, so a failure here can simply be retried and the
 // conversation archive is untouched until the shared data is gone.
+if (!dost_posts_delete_account_data(
+    $projectId,
+    $serviceToken,
+    $uid,
+    dost_posts_storage_directory($config)
+)) {
+    error_log('Dost account Posts deletion failed.');
+    dost_delete_account_respond(503, array('error' => 'Could not remove Posts data and media; retry deletion'));
+}
 if (!dost_account_delete_firestore_data($projectId, $serviceToken, $uid)) {
     error_log('Dost account Firestore deletion failed.');
     dost_delete_account_respond(503, array('error' => 'Could not remove all account data; retry deletion'));

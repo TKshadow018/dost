@@ -57,6 +57,14 @@ internal object JaUrCatalog {
 
     private fun fill0(map: HashMap<String, Array<String>>) {
         map["  or  "] = arrayOf(" または ", " یا ")
+        map["Add post"] = arrayOf("投稿を追加", "پوسٹ شامل کریں")
+        map["All"] = arrayOf("すべて", "سب")
+        map["Edit post"] = arrayOf("投稿を編集", "پوسٹ میں ترمیم کریں")
+        map["New post"] = arrayOf("新しい投稿", "نئی پوسٹ")
+        map["Post"] = arrayOf("投稿", "پوسٹ کریں")
+        map["Posts"] = arrayOf("投稿", "پوسٹس")
+        map["Public"] = arrayOf("公開", "عوامی")
+        map["Refresh posts"] = arrayOf("投稿を更新", "پوسٹس تازہ کریں")
         map["A compromised or rooted phone, or someone looking over your shoulder, can expose messages."] = arrayOf("不正に改造されたスマホや、のぞき見によってメッセージが漏れることがあります。", "روٹ یا متاثرہ فون، یا کوئی آپ کے کندھے کے اوپر سے دیکھ کر پیغامات دیکھ سکتا ہے۔")
         map["A conversation helped your friendship reach a new stage."] = arrayOf("会話を通して友情が新しい段階に進みました。", "ایک گفتگو نے آپ کی دوستی کو نئے مرحلے تک پہنچا دیا۔")
         map["A little closer, every day."] = arrayOf("毎日、少しずつ近くに。", "ہر دن، تھوڑا اور قریب۔")

@@ -1655,15 +1655,13 @@ private fun PeopleProfileEditor(
             ) {
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        socialLabel(language, "People message notifications", "People বার্তার নোটিফিকেশন", "People संदेश सूचनाएँ"),
+                        postsText(language, "People, Circle & Posts alerts"),
                         style = MaterialTheme.typography.titleSmall
                     )
                     Text(
-                        socialLabel(
+                        postsText(
                             language,
-                            "Optional and for this device only. Alerts never include message text or the sender's name.",
-                            "ঐচ্ছিক এবং শুধু এই ডিভাইসের জন্য। সতর্কতায় বার্তার লেখা বা প্রেরকের নাম থাকে না।",
-                            "वैकल्पिक और केवल इस डिवाइस के लिए। अलर्ट में संदेश या भेजने वाले का नाम नहीं दिखेगा।"
+                            "Optional, for this device. This switch controls People and Circle message alerts plus Likes, mentions, and comments on Posts. Alerts do not show message or post content or names."
                         ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant

@@ -275,7 +275,7 @@ internal object PeopleMessageNotifications {
         ) {
             return
         }
-        ensureChannel(context)
+        ensureChannel(context, store.language())
         val (title, text) = when (store.language()) {
             AppLanguage.ENGLISH -> "New message" to "Open Dost to view it."
             AppLanguage.BANGLA -> "নতুন বার্তা" to "দেখতে Dost খুলুন।"
@@ -318,14 +318,14 @@ internal object PeopleMessageNotifications {
         }
     }
 
-    private fun ensureChannel(context: Context) {
+    private fun ensureChannel(context: Context, language: AppLanguage) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "People messages",
+            postsText(language, "People and Circle messages"),
             NotificationManager.IMPORTANCE_DEFAULT
         ).apply {
-            description = "New People message alerts"
+            description = postsText(language, "New People and Circle message alerts")
             lockscreenVisibility = Notification.VISIBILITY_PRIVATE
         }
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
@@ -334,9 +334,95 @@ internal object PeopleMessageNotifications {
     private const val TAG = "PeopleMessageNotify"
 }
 
+internal object PostsNotifications {
+    const val EXTRA_OPEN_POSTS = "com.snigtus.dost.extra.OPEN_POSTS"
+    private const val CHANNEL_ID = "posts_activity"
+    private const val NOTIFICATION_ID_BASE = 75000
+
+    fun show(context: Context, postId: String, activity: String) {
+        val store = DostStore(context)
+        if (!store.peopleMessageNotificationsEnabled() || !ReplyNotifier.canNotify(context)) return
+        val language = store.language()
+        ensureChannel(context, language)
+        val title = when (language) {
+            AppLanguage.ENGLISH -> "Posts"
+            AppLanguage.BANGLA -> "পোস্ট"
+            AppLanguage.HINDI -> "पोस्ट"
+            AppLanguage.JAPANESE -> "投稿"
+            AppLanguage.URDU -> "پوسٹس"
+        }
+        val text = when (language) {
+            AppLanguage.ENGLISH -> if (activity == "mention") "Someone mentioned you in a post."
+                else "Someone commented on a post."
+            AppLanguage.BANGLA -> if (activity == "mention") "কেউ একটি পোস্টে আপনাকে উল্লেখ করেছে।"
+                else "কেউ একটি পোস্টে মন্তব্য করেছে।"
+            AppLanguage.HINDI -> if (activity == "mention") "किसी ने एक पोस्ट में आपका उल्लेख किया।"
+                else "किसी ने एक पोस्ट पर टिप्पणी की।"
+            AppLanguage.JAPANESE -> if (activity == "mention") "投稿であなたがメンションされました。"
+                else "投稿にコメントがありました。"
+            AppLanguage.URDU -> if (activity == "mention") "کسی نے ایک پوسٹ میں آپ کا ذکر کیا۔"
+                else "کسی نے ایک پوسٹ پر تبصرہ کیا۔"
+        }
+        val notificationId = NOTIFICATION_ID_BASE + postId.hashCode().and(0x7fff)
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            putExtra(EXTRA_OPEN_POSTS, true)
+            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            notificationId,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val publicVersion = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle(title)
+            .setContentText(postsText(language, "Open Dost to view it."))
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .build()
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setCategory(NotificationCompat.CATEGORY_SOCIAL)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicVersion)
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+            .build()
+        try {
+            NotificationManagerCompat.from(context).notify(
+                "post_activity_$postId",
+                notificationId,
+                notification
+            )
+        } catch (error: SecurityException) {
+            Log.e("PostsNotify", "Posts notification permission is unavailable.", error)
+        }
+    }
+
+    private fun ensureChannel(context: Context, language: AppLanguage) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            postsText(language, "Post activity"),
+            NotificationManager.IMPORTANCE_DEFAULT
+        ).apply {
+            description = postsText(language, "Comment and mention alerts for posts")
+            lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+        }
+        context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+    }
+}
+
 class PeopleCallMessagingService : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
         val data = message.data
+        if (data["type"] == "post_activity") {
+            showPostActivityNotification(data)
+            return
+        }
         if (data["type"] == "people_message" || data["type"] == "cipher_message"
             || data["type"] == "circle_group_message" || data["type"] == "circle_direct_message"
         ) {
@@ -375,6 +461,25 @@ class PeopleCallMessagingService : FirebaseMessagingService() {
             mediaType,
             circle
         )
+    }
+
+    private fun showPostActivityNotification(data: Map<String, String>) {
+        val postId = data["post_id"].orEmpty()
+        val recipientUid = data["recipient_uid"].orEmpty()
+        val activity = data["activity"].orEmpty()
+        if (!postId.matches(Regex("[0-9a-fA-F-]{36}"))
+            || !recipientUid.matches(UID_PATTERN)
+            || activity !in setOf("comment", "mention")
+        ) {
+            Log.w(TAG, "Ignoring an invalid Posts notification payload.")
+            return
+        }
+        if (FirebaseAuthRepository(applicationContext).currentAccount?.uid != recipientUid) return
+        try {
+            PostsNotifications.show(applicationContext, postId, activity)
+        } catch (error: RuntimeException) {
+            Log.w(TAG, "Could not show a Posts notification.", error)
+        }
     }
 
     override fun onNewToken(token: String) {

@@ -65,6 +65,7 @@ import kotlin.time.Duration.Companion.seconds
 class MainActivity : ComponentActivity() {
     private val openFriendRequests = MutableStateFlow<OpenFriendRequest?>(null)
     private val openCircleInvites = MutableStateFlow<OpenCircleInvite?>(null)
+    private val openPostsRequests = MutableStateFlow<Long?>(null)
     private var appViewModel: DostAppViewModel? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -74,6 +75,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) {
             publishOpenFriend(intent)
             publishCircleInvite(intent)
+            publishOpenPosts(intent)
         }
         enableEdgeToEdge()
         setContent {
@@ -93,7 +95,7 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(
                     LocalLayoutDirection provides layoutDirectionFor(language)
                 ) {
-                    DostApp(openFriendRequests, openCircleInvites, viewModel)
+                    DostApp(openFriendRequests, openCircleInvites, openPostsRequests, viewModel)
                 }
             }
         }
@@ -112,6 +114,7 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         publishOpenFriend(intent)
         publishCircleInvite(intent)
+        publishOpenPosts(intent)
     }
 
     override fun onStart() {
@@ -132,6 +135,12 @@ class MainActivity : ComponentActivity() {
             ?: parseCircleInviteToken(intent?.data?.getQueryParameter("t"))
         if (token.isNullOrBlank()) return
         openCircleInvites.value = OpenCircleInvite(token, System.nanoTime())
+    }
+
+    private fun publishOpenPosts(intent: Intent?) {
+        if (intent?.getBooleanExtra(PostsNotifications.EXTRA_OPEN_POSTS, false) != true) return
+        intent.removeExtra(PostsNotifications.EXTRA_OPEN_POSTS)
+        openPostsRequests.value = System.nanoTime()
     }
 }
 
@@ -165,6 +174,7 @@ private fun restartForActiveProfile(context: Context): Boolean {
 fun DostApp(
     openFriendRequests: StateFlow<OpenFriendRequest?> = MutableStateFlow(null),
     openCircleInvites: StateFlow<OpenCircleInvite?> = MutableStateFlow(null),
+    openPostsRequests: StateFlow<Long?> = MutableStateFlow(null),
     viewModel: DostAppViewModel? = null
 ) {
     val context = LocalContext.current
@@ -202,6 +212,17 @@ fun DostApp(
         }
     }
     var selectedMainTab by rememberSaveable { mutableStateOf(MainTab.CHATS) }
+    var pendingOpenPosts by remember { mutableStateOf(false) }
+    val openPostsRequest by openPostsRequests.collectAsState()
+    LaunchedEffect(openPostsRequest) {
+        if (openPostsRequest != null) pendingOpenPosts = true
+    }
+    LaunchedEffect(screen, pendingOpenPosts) {
+        if (screen == AppScreen.HOME && pendingOpenPosts) {
+            selectedMainTab = MainTab.POSTS
+            pendingOpenPosts = false
+        }
+    }
     var peopleReturnMainTab by rememberSaveable { mutableStateOf(MainTab.CHATS) }
     var peopleCircleMode by rememberSaveable { mutableStateOf(true) }
     var selectedCircleDirectChat by remember { mutableStateOf<CircleDirectChat?>(null) }
@@ -1066,7 +1087,6 @@ fun DostApp(
     }
     LaunchedEffect(activeFirebaseUid) {
         if (activeFirebaseUid.isBlank()
-            || !BuildConfig.DOST_PEOPLE_ENABLED
             || !store.peopleMessageNotificationsEnabled()
         ) {
             return@LaunchedEffect
@@ -1474,7 +1494,7 @@ fun DostApp(
         )
         AppScreen.HOME -> if (hasLocalAccountAccess()) MainNavigationScaffold(
             language = language,
-            selectedTab = if (exploreEnabled) selectedMainTab else MainTab.CHATS,
+            selectedTab = mainNavigationSelectedTab(selectedMainTab, exploreEnabled),
             exploreEnabled = exploreEnabled,
             onSelectTab = { if (exploreEnabled || it != MainTab.DISCOVER) selectedMainTab = it }
         ) {
@@ -1631,6 +1651,11 @@ fun DostApp(
                         }
                     }
                 ) else Unit
+                MainTab.POSTS -> PostsScreen(
+                    language = language,
+                    uid = activeFirebaseUid,
+                    timeZoneId = userTimeZoneId
+                )
                 MainTab.PROFILE -> ProfileHomeScreen(
                     language = language,
                     userName = name.ifBlank { store.userName().ifBlank { "Friend" } },

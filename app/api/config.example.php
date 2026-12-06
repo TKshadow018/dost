@@ -20,6 +20,8 @@ return array(
     'premium_enabled' => 'false',
     'explore_enabled' => 'false',
     'explore_storage_directory' => '/home/ACCOUNT/private/dost-explore',
+    'posts_storage_directory' => '/home/ACCOUNT/private/dost-posts',
+    'posts_ffprobe_path' => '/usr/bin/ffprobe',
     'intro_premium_enabled' => 'false',
     'plan_explore_plus_enabled' => 'false',
     'plan_cipher_enabled' => 'false',

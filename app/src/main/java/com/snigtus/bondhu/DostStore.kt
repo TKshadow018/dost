@@ -321,6 +321,7 @@ class DostStore(context: Context, requestedProfileNamespace: String? = null) {
                     "Could not remove all local account files."
                 }
             }
+            PostsDraftStore.clearForAccount(context, accountId)
             val storedPreferences = context.getSharedPreferences("dost_local_data", Context.MODE_PRIVATE)
             val scopedPrefix = if (profileNamespace == LEGACY_PROFILE_NAMESPACE) {
                 null

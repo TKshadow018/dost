@@ -7,13 +7,19 @@ class HomeInboxTest {
     @Test
     fun exploreNavigationIsHiddenUnlessItsFeatureFlagIsEnabled() {
         assertEquals(
-            listOf(MainTab.CHATS, MainTab.PROFILE),
+            listOf(MainTab.CHATS, MainTab.POSTS, MainTab.PROFILE),
             mainNavigationTabs(exploreEnabled = false)
         )
         assertEquals(
-            listOf(MainTab.CHATS, MainTab.DISCOVER, MainTab.PROFILE),
+            listOf(MainTab.CHATS, MainTab.DISCOVER, MainTab.POSTS, MainTab.PROFILE),
             mainNavigationTabs(exploreEnabled = true)
         )
+    }
+
+    @Test
+    fun postsTabRemainsSelectedWhenExploreIsOff() {
+        assertEquals(MainTab.POSTS, mainNavigationSelectedTab(MainTab.POSTS, exploreEnabled = false))
+        assertEquals(MainTab.CHATS, mainNavigationSelectedTab(MainTab.DISCOVER, exploreEnabled = false))
     }
 
     @Test
