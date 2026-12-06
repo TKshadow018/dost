@@ -80,6 +80,15 @@ if (!is_array($identity) || ($identity['status'] ?? 503) !== 200
         : 'Post comments are temporarily unavailable.';
     dost_posts_comment_respond($status, array('error' => $message));
 }
+$rateLimitAllowed = dost_posts_comment_rate_limit_allows($identity['uid'], time());
+if ($rateLimitAllowed === null) {
+    error_log('Dost Posts comment rate limiter is unavailable.');
+    dost_posts_comment_respond(503, array('error' => 'Post comments are temporarily unavailable.'));
+}
+if ($rateLimitAllowed === false) {
+    header('Retry-After: 60');
+    dost_posts_comment_respond(429, array('error' => 'Too many comments. Try again shortly.'));
+}
 $projectId = dost_posts_setting('DOST_FIREBASE_PROJECT_ID', 'firebase_project_id', $config);
 $serviceToken = dost_posts_service_token($config);
 if ($projectId === '' || !is_string($serviceToken)) {

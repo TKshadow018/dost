@@ -28,18 +28,21 @@ function posts_notify_test_device(string $id, string $token): array
 
 $goodToken = str_repeat('g', 32);
 $staleToken = str_repeat('s', 32);
+$invalidToken = str_repeat('i', 32);
 $deletedTokens = 0;
 $sentTokens = array();
 $goodAttempts = 0;
 $GLOBALS['dost_account_http_transport'] = function ($method, $url) use (
     $goodToken,
     $staleToken,
+    $invalidToken,
     &$deletedTokens
 ) {
     if ($method === 'POST' && strpos($url, ':runQuery') !== false) {
         return array('status' => 200, 'body' => array(
             array('document' => posts_notify_test_device('good', $goodToken)),
-            array('document' => posts_notify_test_device('stale', $staleToken))
+            array('document' => posts_notify_test_device('stale', $staleToken)),
+            array('document' => posts_notify_test_device('invalid', $invalidToken))
         ));
     }
     if ($method === 'DELETE') {
@@ -52,14 +55,27 @@ $GLOBALS['dost_posts_http_transport'] = function ($url, $headers, $payload) use 
     &$sentTokens,
     &$goodAttempts,
     $goodToken,
-    $staleToken
+    $staleToken,
+    $invalidToken
 ) {
     $token = $payload['message']['token'] ?? '';
     $sentTokens[] = $token;
     if ($token === $staleToken) {
         return array('status' => 404, 'body' => array('error' => array(
             'status' => 'NOT_FOUND',
-            'details' => array(array('errorCode' => 'UNREGISTERED'))
+            'details' => array(array(
+                '@type' => 'type.googleapis.com/google.firebase.fcm.v1.FcmError',
+                'errorCode' => 'UNREGISTERED'
+            ))
+        )));
+    }
+    if ($token === $invalidToken) {
+        return array('status' => 400, 'body' => array('error' => array(
+            'status' => 'INVALID_ARGUMENT',
+            'details' => array(array(
+                '@type' => 'type.googleapis.com/google.firebase.fcm.v1.FcmError',
+                'errorCode' => 'INVALID_ARGUMENT'
+            ))
         )));
     }
     if ($token === $goodToken && ++$goodAttempts === 1) {
@@ -82,8 +98,18 @@ try {
         'An unregistered device must not fail delivery to another device.'
     );
     posts_notify_test_assert(
-        $deletedTokens === 1 && $goodAttempts === 2 && count($sentTokens) === 3,
-        'Unregistered tokens must be removed, transient errors retried, and all devices attempted.'
+        $deletedTokens === 2 && $goodAttempts === 2 && count($sentTokens) === 4,
+        'Expired and invalid registration tokens must be removed while transient errors are retried.'
+    );
+    posts_notify_test_assert(
+        !dost_posts_notify_token_is_invalid(array('status' => 400, 'body' => array('error' => array(
+            'status' => 'INVALID_ARGUMENT',
+            'details' => array(array(
+                '@type' => 'type.googleapis.com/google.rpc.BadRequest',
+                'fieldViolations' => array(array('field' => 'message.data[0].value'))
+            ))
+        )))),
+        'A malformed message payload must not cause a valid device token to be deleted.'
     );
 
     $claims = 0;

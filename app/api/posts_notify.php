@@ -25,9 +25,9 @@ function dost_posts_notify_request()
     return is_array($request) ? $request : false;
 }
 
-function dost_posts_notify_token_is_unregistered($response)
+function dost_posts_notify_token_is_invalid($response)
 {
-    if (!is_array($response) || ($response['status'] ?? 0) !== 404) {
+    if (!is_array($response)) {
         return false;
     }
     $error = $response['body']['error'] ?? null;
@@ -35,7 +35,17 @@ function dost_posts_notify_token_is_unregistered($response)
         return false;
     }
     foreach (isset($error['details']) && is_array($error['details']) ? $error['details'] : array() as $detail) {
-        if (is_array($detail) && ($detail['errorCode'] ?? '') === 'UNREGISTERED') {
+        if (!is_array($detail)
+            || ($detail['@type'] ?? '') !== 'type.googleapis.com/google.firebase.fcm.v1.FcmError'
+        ) {
+            continue;
+        }
+        $status = (int) ($response['status'] ?? 0);
+        $errorCode = $detail['errorCode'] ?? '';
+        if (($status === 404 && $errorCode === 'UNREGISTERED')
+            || ($status === 400 && $errorCode === 'INVALID_ARGUMENT')
+            || ($status === 403 && $errorCode === 'SENDER_ID_MISMATCH')
+        ) {
             return true;
         }
     }
@@ -91,12 +101,12 @@ function dost_posts_notify_send(
             if (is_array($response) && ($response['status'] ?? 0) === 200) {
                 break;
             }
-            if (dost_posts_notify_token_is_unregistered($response)) {
+            if (dost_posts_notify_token_is_invalid($response)) {
                 $deviceName = $device['name'] ?? '';
                 if (!is_string($deviceName)
                     || !dost_account_firestore_delete_document($projectId, $dataToken, $deviceName)
                 ) {
-                    error_log('Dost Posts could not remove an unregistered notification token.');
+                    error_log('Dost Posts could not remove an invalid notification token.');
                 }
                 $unregistered = true;
                 break;

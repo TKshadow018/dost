@@ -51,6 +51,10 @@ $documents = array(
 );
 $blocked = false;
 $transportFails = false;
+$rateUid = 'comment-rate-limit-' . bin2hex(random_bytes(8));
+$rateDirectory = rtrim(sys_get_temp_dir(), DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR
+    . 'dost-post-comment-rate-limit-' . substr(hash('sha256', __DIR__), 0, 16);
+$ratePath = $rateDirectory . DIRECTORY_SEPARATOR . hash('sha256', $rateUid) . '.json';
 $GLOBALS['dost_account_http_transport'] = function ($method, $url) use (
     &$documents,
     &$blocked,
@@ -120,7 +124,24 @@ try {
         dost_posts_validate_mentions('test', 'token', 'alice', $publicPost, array('bob')) === null,
         'Relationship lookup failures must fail closed and remain distinguishable.'
     );
+    for ($index = 0; $index < 10; $index++) {
+        posts_comment_test_assert(
+            dost_posts_comment_rate_limit_allows($rateUid, 1000),
+            'The configured per-user comment allowance should pass.'
+        );
+    }
+    posts_comment_test_assert(
+        dost_posts_comment_rate_limit_allows($rateUid, 1000) === false,
+        'The next comment inside the minute window must be rate limited.'
+    );
+    posts_comment_test_assert(
+        dost_posts_comment_rate_limit_allows($rateUid, 1060),
+        'The comment limit should reset after the 60-second window.'
+    );
     fwrite(STDOUT, "Posts comment tests passed.\n");
 } finally {
     unset($GLOBALS['dost_account_http_transport']);
+    if (is_file($ratePath) && !unlink($ratePath)) {
+        throw new RuntimeException('Could not remove the comment rate-limit test fixture.');
+    }
 }

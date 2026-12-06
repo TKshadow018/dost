@@ -642,6 +642,64 @@ function dost_posts_validate_mentions($projectId, $serviceToken, $authorUid, $po
     return true;
 }
 
+function dost_posts_comment_rate_limit_allows($uid, $now, $limit = 10, $windowSeconds = 60)
+{
+    if (!is_string($uid) || preg_match('/\A[A-Za-z0-9:_-]{1,128}\z/', $uid) !== 1
+        || !is_int($now) || !is_int($limit) || $limit < 1
+        || !is_int($windowSeconds) || $windowSeconds < 1
+    ) {
+        return null;
+    }
+    $directory = rtrim(sys_get_temp_dir(), DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR
+        . 'dost-post-comment-rate-limit-' . substr(hash('sha256', __DIR__), 0, 16);
+    if (is_link($directory)
+        || (!is_dir($directory) && !@mkdir($directory, 0700, true) && !is_dir($directory))
+    ) {
+        return null;
+    }
+    @chmod($directory, 0700);
+    $path = $directory . DIRECTORY_SEPARATOR . hash('sha256', $uid) . '.json';
+    if (is_link($path)) {
+        return null;
+    }
+    $handle = @fopen($path, 'c+');
+    if ($handle === false) {
+        return null;
+    }
+    if (!flock($handle, LOCK_EX)) {
+        fclose($handle);
+        return null;
+    }
+    $contents = stream_get_contents($handle);
+    $timestamps = !is_string($contents) || trim($contents) === ''
+        ? array()
+        : json_decode($contents, true);
+    if (!is_array($timestamps)) {
+        flock($handle, LOCK_UN);
+        fclose($handle);
+        return null;
+    }
+    $timestamps = array_values(array_filter($timestamps, function ($timestamp) use ($now, $windowSeconds) {
+        return is_int($timestamp) && $timestamp > $now - $windowSeconds;
+    }));
+    $allowed = count($timestamps) < $limit;
+    if ($allowed) {
+        $timestamps[] = $now;
+    }
+    rewind($handle);
+    $encoded = json_encode($timestamps);
+    if (!is_string($encoded) || !ftruncate($handle, 0)
+        || fwrite($handle, $encoded) !== strlen($encoded)
+    ) {
+        $allowed = null;
+    }
+    fflush($handle);
+    @chmod($path, 0600);
+    flock($handle, LOCK_UN);
+    fclose($handle);
+    return $allowed;
+}
+
 function dost_posts_can_access($projectId, $serviceToken, $uid, $document, $identity)
 {
     $fields = dost_posts_document_fields($document);
