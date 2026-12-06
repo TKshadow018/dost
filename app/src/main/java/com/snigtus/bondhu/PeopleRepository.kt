@@ -1367,9 +1367,14 @@ internal class PeopleRepository(context: Context) {
         callApiClient.notifyCircleGroupMessage(uid, groupId, messageId, unverified)
     }
 
-    suspend fun callIceServers(uid: String, chatId: String, callId: String): List<PeopleIceServer> {
+    suspend fun callIceServers(uid: String, chatId: String, callId: String): List<CallIceServer> {
         requireSignedIn(uid)
         return callApiClient.iceServers(uid, chatId, callId)
+    }
+
+    suspend fun sharedCallIceServers(uid: String): List<CallIceServer> {
+        requireSignedIn(uid)
+        return callApiClient.sharedIceServers(uid)
     }
 
     suspend fun sendMessage(uid: String, conversationId: String, text: String, clientMessageId: String) {

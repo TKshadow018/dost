@@ -6,7 +6,9 @@
  * config.php. .htaccess denies direct HTTP access to it.
  *
  * Prefer environment variables for server values. Never put a Firebase service
- * account key in this file or anywhere under the public web root.
+ * account key, a Cloudflare TURN key secret, or a coturn shared secret in this
+ * file under the public web root, or in the repository. Leave the Cloudflare
+ * values empty to fall back to coturn, or to STUN-only if coturn is also unset.
  */
 return array(
     'openrouter_api_key' => 'REPLACE_WITH_SERVER_OPENROUTER_KEY',
@@ -31,5 +33,7 @@ return array(
     'intro_premium_launch_at' => '',
     // Optional debug-build People testing; keep disabled unless you explicitly add tester UIDs.
     // 'age_eligibility_test_mode' => false,
-    // 'age_eligibility_test_uids' => array()
+    // 'age_eligibility_test_uids' => array(),
+    'cloudflare_turn_key_id' => '',
+    'cloudflare_turn_api_token' => ''
 );
