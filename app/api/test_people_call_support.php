@@ -136,4 +136,88 @@ dost_call_test_assert(
     'Firestore REST fields must decode nested maps and arrays.'
 );
 
+// Friend Circle 1:1 calls.
+dost_call_test_assert(
+    dost_call_request_is_circle(array('chat_id' => 'a_b', 'call_id' => 'c', 'circle_direct' => true)),
+    'circle_direct = true marks a Circle call request.'
+);
+dost_call_test_assert(
+    !dost_call_request_is_circle(array('chat_id' => 'a_b', 'call_id' => 'c'))
+    && !dost_call_request_is_circle(array('chat_id' => 'a_b', 'call_id' => 'c', 'circle_direct' => 'true'))
+    && !dost_call_request_is_circle(array('chat_id' => 'a_b', 'call_id' => 'c', 'circle_direct' => 1)),
+    'Only a strict boolean true selects the Circle call path; People requests are unchanged.'
+);
+$circleChat = array('members' => array('child', 'parent'));
+$circleCall = array(
+    'callerUid' => 'parent',
+    'calleeUid' => 'child',
+    'mediaType' => 'video',
+    'status' => 'ringing',
+    'expiresAt' => $now + 3600,
+    'ringExpiresAt' => $now + 60
+);
+dost_call_test_assert(
+    dost_circle_call_valid_context($circleCall, $circleChat, 'parent', 'child_parent', $now, true)
+    && dost_circle_call_valid_context($circleCall, $circleChat, 'child', 'child_parent', $now, true),
+    'Both members of a Circle chat can use its ringing call, with no age-group requirement.'
+);
+dost_call_test_assert(
+    !dost_circle_call_valid_context($circleCall, $circleChat, 'mallory', 'child_parent', $now, true),
+    'An outsider must not authorize a Circle call.'
+);
+dost_call_test_assert(
+    !dost_circle_call_valid_context($circleCall, $circleChat, 'parent', 'parent_child', $now, true)
+    && !dost_circle_call_valid_context($circleCall, $circleChat, 'parent', 'other_chat', $now, true),
+    'The Circle chat id must be the sorted member uids.'
+);
+dost_call_test_assert(
+    !dost_circle_call_valid_context($circleCall, array('members' => array('parent', 'child')), 'parent', 'child_parent', $now, true),
+    'Unsorted Circle chat members are rejected.'
+);
+dost_call_test_assert(
+    !dost_circle_call_valid_context($circleCall, array('members' => array('child', 'parent', 'uncle')), 'parent', 'child_parent', $now, true),
+    'Circle calls are 1:1 only.'
+);
+$forgedCircleCall = $circleCall;
+$forgedCircleCall['calleeUid'] = 'mallory';
+dost_call_test_assert(
+    !dost_circle_call_valid_context($forgedCircleCall, $circleChat, 'parent', 'child_parent', $now, true),
+    'A Circle call callee must be the other chat member.'
+);
+$badMediaCircleCall = $circleCall;
+$badMediaCircleCall['mediaType'] = 'screen';
+dost_call_test_assert(
+    !dost_circle_call_valid_context($badMediaCircleCall, $circleChat, 'parent', 'child_parent', $now, true),
+    'Circle calls accept only audio or video.'
+);
+$acceptedCircleCall = $circleCall;
+$acceptedCircleCall['status'] = 'accepted';
+dost_call_test_assert(
+    !dost_circle_call_valid_context($acceptedCircleCall, $circleChat, 'parent', 'child_parent', $now, true)
+    && dost_circle_call_valid_context($acceptedCircleCall, $circleChat, 'parent', 'child_parent', $now, false),
+    'Push needs a ringing Circle call; an accepted call is still a valid context.'
+);
+$expiredCircleCall = $circleCall;
+$expiredCircleCall['expiresAt'] = $now - 1;
+dost_call_test_assert(
+    !dost_circle_call_valid_context($expiredCircleCall, $circleChat, 'parent', 'child_parent', $now, false),
+    'An expired Circle call is rejected.'
+);
+dost_call_test_assert(
+    dost_circle_call_contacts_accepted(array('status' => 'accepted'), array('status' => 'accepted'))
+    && !dost_circle_call_contacts_accepted(array('status' => 'accepted'), array('status' => 'pending'))
+    && !dost_circle_call_contacts_accepted(array('status' => 'accepted'), array()),
+    'Circle calls require mutual accepted contacts.'
+);
+dost_call_test_assert(
+    dost_circle_call_caller_name(array('displayName' => '  Ammu ')) === 'Ammu'
+    && dost_circle_call_caller_name(array()) === 'Dost user'
+    && dost_circle_call_caller_name(array('displayName' => str_repeat('x', 181))) === 'Dost user',
+    'The Circle caller name comes from the name card with a safe fallback.'
+);
+dost_call_test_assert(
+    !dost_call_valid_context($circleCall, $circleChat, 'parent', $now, true),
+    'A Circle chat (no adult cohort) must never pass the People (18+) call check.'
+);
+
 fwrite(STDOUT, "PASS: People call authorization and TURN credential checks passed.\n");

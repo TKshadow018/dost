@@ -27,13 +27,19 @@ internal class PeopleCallApiClient(
 ) {
     private val applicationContext = context.applicationContext
 
-    suspend fun notifyIncomingCall(uid: String, chatId: String, callId: String) {
+    suspend fun notifyIncomingCall(uid: String, chatId: String, callId: String, circle: Boolean = false) {
         post(
             uid,
             "people_call_push.php",
-            JSONObject().put("chat_id", chatId).put("call_id", callId)
+            callRequest(chatId, callId, circle)
         )
     }
+
+    /** People calls send only chat_id and call_id. Friend Circle 1:1 calls add circle_direct = true. */
+    private fun callRequest(chatId: String, callId: String, circle: Boolean): JSONObject =
+        JSONObject().put("chat_id", chatId).put("call_id", callId).apply {
+            if (circle) put("circle_direct", true)
+        }
 
     suspend fun notifyNewMessage(uid: String, chatId: String, messageId: String) {
         post(

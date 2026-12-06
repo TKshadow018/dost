@@ -79,7 +79,8 @@ internal object PeopleCallNotifications {
         callerUid: String,
         calleeUid: String,
         callerName: String,
-        mediaType: String = "audio"
+        mediaType: String = "audio",
+        circle: Boolean = false
     ) {
         if (!ReplyNotifier.canNotify(context)) return
         ensureChannel(context)
@@ -93,7 +94,8 @@ internal object PeopleCallNotifications {
             callerUid,
             calleeUid,
             callerName,
-            mediaType
+            mediaType,
+            circle
         )
         val answerIntent = activityIntent(
             context,
@@ -103,9 +105,10 @@ internal object PeopleCallNotifications {
             callerUid,
             calleeUid,
             callerName,
-            mediaType
+            mediaType,
+            circle
         )
-        val declineIntent = receiverIntent(context, ACTION_DECLINE, chatId, callId)
+        val declineIntent = receiverIntent(context, ACTION_DECLINE, chatId, callId, circle)
         val notification = NotificationCompat.Builder(context, INCOMING_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.sym_call_incoming)
             .setContentTitle(
@@ -144,7 +147,8 @@ internal object PeopleCallNotifications {
         callId: String,
         peerName: String,
         localIsCaller: Boolean,
-        mediaType: String = "audio"
+        mediaType: String = "audio",
+        circle: Boolean = false
     ): Notification {
         ensureChannel(context)
         val person = Person.Builder().setName(peerName).setImportant(true).build()
@@ -156,9 +160,10 @@ internal object PeopleCallNotifications {
             if (localIsCaller) uid else "",
             if (localIsCaller) "" else uid,
             peerName,
-            mediaType
+            mediaType,
+            circle
         )
-        val end = receiverIntent(context, ACTION_END, chatId, callId)
+        val end = receiverIntent(context, ACTION_END, chatId, callId, circle)
         return NotificationCompat.Builder(context, ONGOING_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.sym_call_outgoing)
             .setContentTitle(
@@ -190,7 +195,8 @@ internal object PeopleCallNotifications {
         callerUid: String,
         calleeUid: String,
         peerName: String,
-        mediaType: String = "audio"
+        mediaType: String = "audio",
+        circle: Boolean = false
     ) = Intent(context, PeopleCallActivity::class.java).apply {
         this.action = action
         putExtra(PeopleCallActivity.EXTRA_CHAT_ID, chatId)
@@ -199,14 +205,22 @@ internal object PeopleCallNotifications {
         putExtra(PeopleCallActivity.EXTRA_CALLEE_UID, calleeUid)
         putExtra(PeopleCallActivity.EXTRA_PEER_NAME, peerName)
         putExtra(PeopleCallActivity.EXTRA_MEDIA_TYPE, mediaType)
+        putExtra(PeopleCallActivity.EXTRA_CIRCLE, circle)
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
     }
 
-    private fun receiverIntent(context: Context, action: String, chatId: String, callId: String) =
+    private fun receiverIntent(
+        context: Context,
+        action: String,
+        chatId: String,
+        callId: String,
+        circle: Boolean = false
+    ) =
         Intent(context, PeopleCallNotificationActionReceiver::class.java).apply {
             this.action = action
             putExtra(PeopleCallActivity.EXTRA_CHAT_ID, chatId)
             putExtra(PeopleCallActivity.EXTRA_CALL_ID, callId)
+            putExtra(PeopleCallActivity.EXTRA_CIRCLE, circle)
         }
 
     private fun pendingActivity(context: Context, requestCode: Int, intent: Intent) =
@@ -329,7 +343,9 @@ class PeopleCallMessagingService : FirebaseMessagingService() {
             showMessageNotification(data)
             return
         }
-        if (data["type"] != "people_call") return
+        val type = data["type"]
+        if (type != "people_call" && type != "circle_call") return
+        val circle = type == "circle_call"
         val chatId = data["chat_id"].orEmpty()
         val callId = data["call_id"].orEmpty()
         val callerUid = data["caller_uid"].orEmpty()
@@ -343,6 +359,10 @@ class PeopleCallMessagingService : FirebaseMessagingService() {
             Log.w(TAG, "Ignoring an invalid incoming-call notification payload.")
             return
         }
+        if (circle && !isCircleDirectCallChat(chatId, callerUid, calleeUid)) {
+            Log.w(TAG, "Ignoring a Circle call notification for a mismatched chat.")
+            return
+        }
         val uid = FirebaseAuthRepository(applicationContext).currentAccount?.uid
         if (uid != calleeUid || callerUid == calleeUid) return
         PeopleCallNotifications.showIncoming(
@@ -352,7 +372,8 @@ class PeopleCallMessagingService : FirebaseMessagingService() {
             callerUid,
             calleeUid,
             callerName,
-            mediaType
+            mediaType,
+            circle
         )
     }
 
@@ -412,6 +433,7 @@ class PeopleCallNotificationActionReceiver : BroadcastReceiver() {
         val chatId = intent.getStringExtra(PeopleCallActivity.EXTRA_CHAT_ID).orEmpty()
         val callId = intent.getStringExtra(PeopleCallActivity.EXTRA_CALL_ID).orEmpty()
         if (!chatId.matches(ID_PATTERN) || !callId.matches(ID_PATTERN)) return
+        val circle = intent.getBooleanExtra(PeopleCallActivity.EXTRA_CIRCLE, false)
         if (action != PeopleCallNotifications.ACTION_DECLINE && action != PeopleCallNotifications.ACTION_END) return
         val pendingResult = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
@@ -420,11 +442,11 @@ class PeopleCallNotificationActionReceiver : BroadcastReceiver() {
                     ?: throw IllegalStateException("Sign in again to manage this call.")
                 if (action == PeopleCallNotifications.ACTION_DECLINE) {
                     PeopleRepository(context.applicationContext)
-                        .updateCallStatus(uid, chatId, callId, "rejected")
+                        .updateCallStatus(uid, chatId, callId, "rejected", circle)
                 } else {
                     withContext(Dispatchers.Main.immediate) {
                         PeopleCallEngineProvider.get(context.applicationContext)
-                            .endFromNotification(uid, chatId, callId)
+                            .endFromNotification(uid, chatId, callId, circle)
                     }
                     context.stopService(PeopleAudioCallService.intent(context))
                 }
@@ -455,6 +477,7 @@ class PeopleAudioCallService : Service() {
         val peerName = intent.getStringExtra(PeopleCallActivity.EXTRA_PEER_NAME).orEmpty()
         val mediaType = intent.getStringExtra(PeopleCallActivity.EXTRA_MEDIA_TYPE).orEmpty().ifBlank { "audio" }
         val localIsCaller = intent.getBooleanExtra(EXTRA_LOCAL_IS_CALLER, false)
+        val circle = intent.getBooleanExtra(PeopleCallActivity.EXTRA_CIRCLE, false)
         if (!uid.matches(UID_PATTERN) || !chatId.matches(ID_PATTERN)
             || !callId.matches(ID_PATTERN) || peerName.isBlank()
             || mediaType !in PEOPLE_CALL_MEDIA_TYPES
@@ -469,7 +492,8 @@ class PeopleAudioCallService : Service() {
             callId,
             peerName,
             localIsCaller,
-            mediaType
+            mediaType,
+            circle
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
@@ -502,7 +526,8 @@ class PeopleAudioCallService : Service() {
             callId: String,
             peerName: String,
             localIsCaller: Boolean,
-            mediaType: String = "audio"
+            mediaType: String = "audio",
+            circle: Boolean = false
         ) {
             val intent = intent(context)
                 .setAction(ACTION_START)
@@ -512,6 +537,7 @@ class PeopleAudioCallService : Service() {
                 .putExtra(PeopleCallActivity.EXTRA_PEER_NAME, peerName)
                 .putExtra(PeopleCallActivity.EXTRA_MEDIA_TYPE, mediaType)
                 .putExtra(EXTRA_LOCAL_IS_CALLER, localIsCaller)
+                .putExtra(PeopleCallActivity.EXTRA_CIRCLE, circle)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 ContextCompat.startForegroundService(context, intent)
             } else {
@@ -520,3 +546,8 @@ class PeopleAudioCallService : Service() {
         }
     }
 }
+
+/** A Circle call push must name the deterministic 1:1 Circle chat of its caller and callee. */
+internal fun isCircleDirectCallChat(chatId: String, callerUid: String, calleeUid: String): Boolean =
+    callerUid.isNotBlank() && calleeUid.isNotBlank() && callerUid != calleeUid &&
+        chatId == circleDirectChatId(callerUid, calleeUid)

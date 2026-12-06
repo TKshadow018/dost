@@ -1224,14 +1224,18 @@ internal class PeopleRepository(context: Context) {
         mediaType: String,
         offerSdp: String,
         ringExpiresAtMillis: Long,
-        expiresAtMillis: Long
+        expiresAtMillis: Long,
+        circle: Boolean = false
     ): String {
         requireSignedIn(uid)
         require(peerUid.isNotBlank() && peerUid != uid)
         require(mediaType in PEOPLE_CALL_MEDIA_TYPES) { "This call type is not supported." }
         require(offerSdp.isNotBlank() && offerSdp.length <= MAX_CALL_SDP_LENGTH)
         require(ringExpiresAtMillis > System.currentTimeMillis() && expiresAtMillis > ringExpiresAtMillis)
-        val call = database().collection(CHATS).document(chatId)
+        if (circle) {
+            require(chatId == circleDirectChatId(uid, peerUid)) { "This Circle chat does not match the call." }
+        }
+        val call = database().collection(callChatCollection(circle)).document(chatId)
             .collection(CALLS).document(UUID.randomUUID().toString())
         call.set(mapOf(
             "callerUid" to uid,
@@ -1247,9 +1251,14 @@ internal class PeopleRepository(context: Context) {
         return call.id
     }
 
-    suspend fun getCall(uid: String, chatId: String, callId: String): PeopleCallRecord? {
+    suspend fun getCall(
+        uid: String,
+        chatId: String,
+        callId: String,
+        circle: Boolean = false
+    ): PeopleCallRecord? {
         requireSignedIn(uid)
-        val snapshot = callReference(chatId, callId).get().await()
+        val snapshot = callReference(chatId, callId, circle).get().await()
         return if (snapshot.exists()) snapshot.toPeopleCallRecord(chatId) else null
     }
 
@@ -1258,10 +1267,11 @@ internal class PeopleRepository(context: Context) {
         chatId: String,
         callId: String,
         onChange: (PeopleCallRecord?) -> Unit,
-        onError: (Exception) -> Unit
+        onError: (Exception) -> Unit,
+        circle: Boolean = false
     ): ListenerRegistration {
         requireSignedIn(uid)
-        return callReference(chatId, callId).addSnapshotListener { snapshot, listenerError ->
+        return callReference(chatId, callId, circle).addSnapshotListener { snapshot, listenerError ->
             if (listenerError != null) {
                 onError(listenerError)
                 return@addSnapshotListener
@@ -1280,11 +1290,12 @@ internal class PeopleRepository(context: Context) {
         callId: String,
         remoteIsCallee: Boolean,
         onChange: (List<PeopleCallCandidate>) -> Unit,
-        onError: (Exception) -> Unit
+        onError: (Exception) -> Unit,
+        circle: Boolean = false
     ): ListenerRegistration {
         requireSignedIn(uid)
         val collection = if (remoteIsCallee) CALLEE_CANDIDATES else CALLER_CANDIDATES
-        return callReference(chatId, callId).collection(collection)
+        return callReference(chatId, callId, circle).collection(collection)
             .orderBy("createdAt", Query.Direction.ASCENDING)
             .addSnapshotListener { snapshot, listenerError ->
                 if (listenerError != null) {
@@ -1318,12 +1329,13 @@ internal class PeopleRepository(context: Context) {
         callId: String,
         localIsCaller: Boolean,
         candidate: PeopleCallCandidate,
-        expiresAtMillis: Long
+        expiresAtMillis: Long,
+        circle: Boolean = false
     ) {
         requireSignedIn(uid)
         require(candidate.sdp.isNotBlank() && candidate.sdp.length <= MAX_CALL_CANDIDATE_LENGTH)
         val collection = if (localIsCaller) CALLER_CANDIDATES else CALLEE_CANDIDATES
-        callReference(chatId, callId).collection(collection).document()
+        callReference(chatId, callId, circle).collection(collection).document()
             .set(mapOf(
                 "sdp" to candidate.sdp,
                 "sdpMid" to candidate.sdpMid,
@@ -1333,28 +1345,40 @@ internal class PeopleRepository(context: Context) {
             )).await()
     }
 
-    suspend fun answerCall(uid: String, chatId: String, callId: String, answerSdp: String) {
+    suspend fun answerCall(
+        uid: String,
+        chatId: String,
+        callId: String,
+        answerSdp: String,
+        circle: Boolean = false
+    ) {
         requireSignedIn(uid)
         require(answerSdp.isNotBlank() && answerSdp.length <= MAX_CALL_SDP_LENGTH)
-        callReference(chatId, callId).update(mapOf(
+        callReference(chatId, callId, circle).update(mapOf(
             "status" to "accepted",
             "answer" to mapOf("type" to "answer", "sdp" to answerSdp),
             "updatedAt" to FieldValue.serverTimestamp()
         )).await()
     }
 
-    suspend fun updateCallStatus(uid: String, chatId: String, callId: String, status: String) {
+    suspend fun updateCallStatus(
+        uid: String,
+        chatId: String,
+        callId: String,
+        status: String,
+        circle: Boolean = false
+    ) {
         requireSignedIn(uid)
         require(status in setOf("rejected", "cancelled", "missed", "ended"))
-        callReference(chatId, callId).update(mapOf(
+        callReference(chatId, callId, circle).update(mapOf(
             "status" to status,
             "updatedAt" to FieldValue.serverTimestamp()
         )).await()
     }
 
-    suspend fun notifyIncomingCall(uid: String, chatId: String, callId: String) {
+    suspend fun notifyIncomingCall(uid: String, chatId: String, callId: String, circle: Boolean = false) {
         requireSignedIn(uid)
-        callApiClient.notifyIncomingCall(uid, chatId, callId)
+        callApiClient.notifyIncomingCall(uid, chatId, callId, circle)
     }
 
     suspend fun notifyNewMessage(uid: String, chatId: String, messageId: String) {
@@ -1556,8 +1580,11 @@ internal class PeopleRepository(context: Context) {
         require(profile.contactPolicy in PeopleContactPolicy.values())
     }
 
-    private fun callReference(chatId: String, callId: String) =
-        database().collection(CHATS).document(chatId).collection(CALLS).document(callId)
+    private fun callReference(chatId: String, callId: String, circle: Boolean = false) =
+        database().collection(callChatCollection(circle)).document(chatId).collection(CALLS).document(callId)
+
+    /** People (18+) calls live under peopleChats; Friend Circle 1:1 calls live under circleDirectChats. */
+    private fun callChatCollection(circle: Boolean) = if (circle) CIRCLE_DIRECT_CHATS else CHATS
 
     private fun DocumentSnapshot.toPeopleCallRecord(chatId: String): PeopleCallRecord {
         fun description(key: String, required: Boolean): PeopleCallDescription? {
