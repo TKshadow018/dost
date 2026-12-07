@@ -31,4 +31,11 @@ class CircleCallTest {
             assertFalse(LocalizedText.CIRCLE_AUDIO_CALL.resolve(language).contains("People"))
         }
     }
+
+    @Test
+    fun incomingCallStyleRequiresFullScreenIntentAccessOnAndroid14AndLater() {
+        assertTrue(shouldUseIncomingCallStyle(33, canUseFullScreenIntent = false))
+        assertTrue(shouldUseIncomingCallStyle(34, canUseFullScreenIntent = true))
+        assertFalse(shouldUseIncomingCallStyle(34, canUseFullScreenIntent = false))
+    }
 }
