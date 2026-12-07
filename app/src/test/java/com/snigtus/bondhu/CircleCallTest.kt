@@ -23,6 +23,18 @@ class CircleCallTest {
     }
 
     @Test
+    fun incomingCallsDoNotReplaceAnInProgressCall() {
+        assertTrue(isPeopleCallInProgress(PeopleCallPhase.INCOMING))
+        assertTrue(isPeopleCallInProgress(PeopleCallPhase.STARTING))
+        assertTrue(isPeopleCallInProgress(PeopleCallPhase.RINGING))
+        assertTrue(isPeopleCallInProgress(PeopleCallPhase.CONNECTING))
+        assertTrue(isPeopleCallInProgress(PeopleCallPhase.CONNECTED))
+        assertFalse(isPeopleCallInProgress(PeopleCallPhase.LOADING))
+        assertFalse(isPeopleCallInProgress(PeopleCallPhase.FINISHED))
+        assertFalse(isPeopleCallInProgress(PeopleCallPhase.FAILED))
+    }
+
+    @Test
     fun circleCallTitlesAreNeutralAndLocalized() {
         assertEquals("Video call", LocalizedText.CIRCLE_VIDEO_CALL.resolve(AppLanguage.ENGLISH))
         assertEquals("Voice call", LocalizedText.CIRCLE_AUDIO_CALL.resolve(AppLanguage.ENGLISH))

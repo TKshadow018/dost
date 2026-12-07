@@ -61,6 +61,15 @@ internal enum class PeopleCallPhase {
     FAILED
 }
 
+internal fun isPeopleCallInProgress(phase: PeopleCallPhase): Boolean =
+    phase in setOf(
+        PeopleCallPhase.INCOMING,
+        PeopleCallPhase.STARTING,
+        PeopleCallPhase.RINGING,
+        PeopleCallPhase.CONNECTING,
+        PeopleCallPhase.CONNECTED
+    )
+
 internal data class PeopleCallUiState(
     val phase: PeopleCallPhase = PeopleCallPhase.LOADING,
     val chatId: String = "",
@@ -137,6 +146,7 @@ internal class PeopleCallEngine(context: Context) {
         peerName: String,
         circle: Boolean = false
     ) {
+        if (shouldIgnoreIncomingCall(chatId, callId)) return
         try {
             val currentUid = requireCurrentUid()
             check(currentUid == uid) { "Sign in again to answer this call." }
@@ -146,6 +156,7 @@ internal class PeopleCallEngine(context: Context) {
             check(call.status == "ringing" && call.ringExpiresAtMillis > System.currentTimeMillis()) {
                 "This call has already ended."
             }
+            if (shouldIgnoreIncomingCall(chatId, callId)) return
             prepareCall(call, peerName, localIsCaller = false, circle = circle)
             mutableState.value = PeopleCallUiState(
                 phase = PeopleCallPhase.INCOMING,
@@ -267,6 +278,7 @@ internal class PeopleCallEngine(context: Context) {
             val answer = connection.createAnswerAwait()
             connection.setLocalDescriptionAwait(answer)
             repository.answerCall(uid, activeChatId, activeCallId, answer.description, activeCircle)
+            PeopleCallNotifications.cancelIncoming(appContext, activeCallId)
             activeCallAccepted = true
             bindCallListener()
             bindRemoteCandidates()
@@ -407,7 +419,14 @@ internal class PeopleCallEngine(context: Context) {
         activeExpiresAtMillis = call.expiresAtMillis
         this.localIsCaller = localIsCaller
         activeCallAccepted = call.status == "accepted"
-        if (!localIsCaller) PeopleCallNotifications.cancelIncoming(appContext, call.id)
+    }
+
+    private fun shouldIgnoreIncomingCall(chatId: String, callId: String): Boolean {
+        if (!isPeopleCallInProgress(mutableState.value.phase)) return false
+        if (activeChatId != chatId || activeCallId != callId) {
+            Log.i(TAG, "Ignoring an incoming call while another call is active.")
+        }
+        return true
     }
 
     private fun prepareNewCall(
@@ -759,11 +778,17 @@ internal class PeopleCallEngine(context: Context) {
                 Log.e(TAG, "Could not end a failed People call.", cleanupError)
             }
         }
+        if (callId.isNotBlank() && !localIsCaller) {
+            PeopleCallNotifications.cancelIncoming(appContext, callId)
+        }
         releaseMedia()
         showFailure(error)
     }
 
     private fun finishCall(message: String) {
+        if (activeCallId.isNotBlank() && !localIsCaller) {
+            PeopleCallNotifications.cancelIncoming(appContext, activeCallId)
+        }
         releaseMedia()
         mutableState.value = mutableState.value.copy(
             phase = PeopleCallPhase.FINISHED,
