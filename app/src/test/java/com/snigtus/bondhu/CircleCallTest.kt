@@ -23,6 +23,18 @@ class CircleCallTest {
     }
 
     @Test
+    fun incomingCallsDoNotReplaceAnInProgressCall() {
+        assertTrue(isPeopleCallInProgress(PeopleCallPhase.INCOMING))
+        assertTrue(isPeopleCallInProgress(PeopleCallPhase.STARTING))
+        assertTrue(isPeopleCallInProgress(PeopleCallPhase.RINGING))
+        assertTrue(isPeopleCallInProgress(PeopleCallPhase.CONNECTING))
+        assertTrue(isPeopleCallInProgress(PeopleCallPhase.CONNECTED))
+        assertFalse(isPeopleCallInProgress(PeopleCallPhase.LOADING))
+        assertFalse(isPeopleCallInProgress(PeopleCallPhase.FINISHED))
+        assertFalse(isPeopleCallInProgress(PeopleCallPhase.FAILED))
+    }
+
+    @Test
     fun circleCallTitlesAreNeutralAndLocalized() {
         assertEquals("Video call", LocalizedText.CIRCLE_VIDEO_CALL.resolve(AppLanguage.ENGLISH))
         assertEquals("Voice call", LocalizedText.CIRCLE_AUDIO_CALL.resolve(AppLanguage.ENGLISH))
@@ -30,5 +42,12 @@ class CircleCallTest {
             assertTrue(LocalizedText.CIRCLE_VIDEO_CALL.resolve(language).isNotBlank())
             assertFalse(LocalizedText.CIRCLE_AUDIO_CALL.resolve(language).contains("People"))
         }
+    }
+
+    @Test
+    fun incomingCallStyleRequiresFullScreenIntentAccessOnAndroid14AndLater() {
+        assertTrue(shouldUseIncomingCallStyle(33, canUseFullScreenIntent = false))
+        assertTrue(shouldUseIncomingCallStyle(34, canUseFullScreenIntent = true))
+        assertFalse(shouldUseIncomingCallStyle(34, canUseFullScreenIntent = false))
     }
 }

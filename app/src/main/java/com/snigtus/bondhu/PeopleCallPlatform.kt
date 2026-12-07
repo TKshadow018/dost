@@ -109,11 +109,14 @@ internal object PeopleCallNotifications {
             circle
         )
         val declineIntent = receiverIntent(context, ACTION_DECLINE, chatId, callId, circle)
-        val notification = NotificationCompat.Builder(context, INCOMING_CHANNEL_ID)
+        val answerPendingIntent = pendingActivity(context, notificationId xor 0x20000, answerIntent)
+        val declinePendingIntent = pendingBroadcast(context, notificationId xor 0x10000, declineIntent)
+        val language = DostStore(context).language()
+        fun incomingNotificationBuilder() = NotificationCompat.Builder(context, INCOMING_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.sym_call_incoming)
             .setContentTitle(
                 callLabel(
-                    DostStore(context).language(),
+                    language,
                     if (mediaType == "video") "Incoming video call" else "Incoming audio call",
                     if (mediaType == "video") "ভিডিও কল আসছে" else "অডিও কল আসছে",
                     if (mediaType == "video") "वीडियो कॉल आ रही है" else "ऑडियो कॉल आ रही है"
@@ -127,14 +130,51 @@ internal object PeopleCallNotifications {
             .setAutoCancel(false)
             .setTimeoutAfter(60_000L)
             .setContentIntent(pendingActivity(context, notificationId, openIntent))
-            .setStyle(NotificationCompat.CallStyle.forIncomingCall(
-                person,
-                pendingBroadcast(context, notificationId xor 0x10000, declineIntent),
-                pendingActivity(context, notificationId xor 0x20000, answerIntent)
-            ))
+            .setFullScreenIntent(pendingActivity(context, notificationId xor 0x40000, openIntent), true)
+        val canUseFullScreenIntent = Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
+            context.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
+        val useCallStyle = shouldUseIncomingCallStyle(Build.VERSION.SDK_INT, canUseFullScreenIntent)
+        if (!useCallStyle) {
+            Log.i(TAG, "Full-screen access is unavailable; using standard incoming-call actions.")
+        }
+        val callStyleNotification = if (useCallStyle) {
+            incomingNotificationBuilder()
+                .setStyle(NotificationCompat.CallStyle.forIncomingCall(
+                    person,
+                    declinePendingIntent,
+                    answerPendingIntent
+                ))
+                .build()
+        } else {
+            null
+        }
+        val fallbackNotification = incomingNotificationBuilder()
+            .addAction(
+                android.R.drawable.sym_call_missed,
+                LocalizedText.DECLINE.resolve(language),
+                declinePendingIntent
+            )
+            .addAction(
+                android.R.drawable.sym_call_outgoing,
+                LocalizedText.ANSWER.resolve(language),
+                answerPendingIntent
+            )
             .build()
+        val notification = callStyleNotification ?: fallbackNotification
+        val notificationManager = NotificationManagerCompat.from(context)
         try {
-            NotificationManagerCompat.from(context).notify(notificationId, notification)
+            notificationManager.notify(notificationId, notification)
+        } catch (error: IllegalArgumentException) {
+            if (callStyleNotification == null) {
+                Log.e(TAG, "Incoming-call notification could not be posted.", error)
+                return
+            }
+            Log.w(TAG, "CallStyle was rejected; retrying with standard incoming-call actions.", error)
+            try {
+                notificationManager.notify(notificationId, fallbackNotification)
+            } catch (fallbackError: RuntimeException) {
+                Log.e(TAG, "Incoming-call fallback notification could not be posted.", fallbackError)
+            }
         } catch (error: SecurityException) {
             Log.e(TAG, "Incoming-call notification permission is unavailable.", error)
         }
@@ -659,3 +699,6 @@ class PeopleAudioCallService : Service() {
 internal fun isCircleDirectCallChat(chatId: String, callerUid: String, calleeUid: String): Boolean =
     callerUid.isNotBlank() && calleeUid.isNotBlank() && callerUid != calleeUid &&
         chatId == circleDirectChatId(callerUid, calleeUid)
+
+internal fun shouldUseIncomingCallStyle(apiLevel: Int, canUseFullScreenIntent: Boolean): Boolean =
+    apiLevel < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || canUseFullScreenIntent

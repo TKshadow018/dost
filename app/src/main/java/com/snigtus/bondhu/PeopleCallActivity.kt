@@ -2,8 +2,10 @@ package com.snigtus.dost
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.util.Log
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -72,17 +74,20 @@ class PeopleCallActivity : ComponentActivity() {
                         val currentUid = FirebaseAuthRepository(applicationContext).currentAccount?.uid
                             ?: throw IllegalStateException("Sign in again to answer this call.")
                         repository.updateCallStatus(currentUid, chatId, callId, "rejected", circle)
+                        PeopleCallNotifications.cancelIncoming(applicationContext, callId)
                     } catch (error: Exception) {
                         Log.e(TAG, "Could not reject a call after microphone permission was denied.", error)
                     }
                 }
-                engine.reportPermissionDenied(
-                    if (requestedMediaType == "video") {
-                        "Allow microphone and camera access to make a video call."
-                    } else {
-                        "Allow microphone access to make an audio call."
-                    }
-                )
+                if (!hasDifferentActiveCall()) {
+                    engine.reportPermissionDenied(
+                        if (requestedMediaType == "video") {
+                            "Allow microphone and camera access to make a video call."
+                        } else {
+                            "Allow microphone access to make an audio call."
+                        }
+                    )
+                }
             }
         }
     }
@@ -90,6 +95,19 @@ class PeopleCallActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         requestedAction = intent.action.orEmpty()
+        if (requestedAction == PeopleCallNotifications.ACTION_OPEN_INCOMING ||
+            requestedAction == PeopleCallNotifications.ACTION_ANSWER
+        ) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                setShowWhenLocked(true)
+                setTurnScreenOn(true)
+            } else {
+                window.addFlags(
+                    WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                        WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+                )
+            }
+        }
         chatId = intent.getStringExtra(EXTRA_CHAT_ID).orEmpty()
         callId = intent.getStringExtra(EXTRA_CALL_ID).orEmpty()
         callerUid = intent.getStringExtra(EXTRA_CALLER_UID).orEmpty()
@@ -124,8 +142,9 @@ class PeopleCallActivity : ComponentActivity() {
             }
         }
         when (requestedAction) {
-            ACTION_START_OUTGOING, PeopleCallNotifications.ACTION_ANSWER ->
-                requestCallPermissions(requestedAction, requestedMediaType)
+            ACTION_START_OUTGOING -> requestCallPermissions(requestedAction, requestedMediaType)
+            PeopleCallNotifications.ACTION_ANSWER ->
+                if (!hasDifferentActiveCall()) requestCallPermissions(requestedAction, requestedMediaType)
             PeopleCallNotifications.ACTION_OPEN_INCOMING -> openIncomingCall()
         }
     }
@@ -158,7 +177,10 @@ class PeopleCallActivity : ComponentActivity() {
                     engine.startOutgoing(uid, chatId, peerUid, peerName, requestedMediaType, circle)
                 PeopleCallNotifications.ACTION_ANSWER -> {
                     engine.openIncoming(uid, chatId, callId, peerName, circle)
-                    if (engine.state.value.phase == PeopleCallPhase.INCOMING) {
+                    if (engine.state.value.phase == PeopleCallPhase.INCOMING &&
+                        engine.state.value.chatId == chatId &&
+                        engine.state.value.callId == callId
+                    ) {
                         if (engine.state.value.mediaType == "video" &&
                             ContextCompat.checkSelfPermission(this@PeopleCallActivity, Manifest.permission.CAMERA) !=
                             PackageManager.PERMISSION_GRANTED
@@ -181,6 +203,12 @@ class PeopleCallActivity : ComponentActivity() {
             }
             engine.openIncoming(uid, chatId, callId, peerName, circle)
         }
+    }
+
+    private fun hasDifferentActiveCall(): Boolean {
+        val state = engine.state.value
+        return isPeopleCallInProgress(state.phase) &&
+            (state.chatId != chatId || state.callId != callId)
     }
 
     private fun finishIncomingCall() {
