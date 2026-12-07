@@ -2,8 +2,10 @@ package com.snigtus.dost
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.util.Log
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -90,6 +92,19 @@ class PeopleCallActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         requestedAction = intent.action.orEmpty()
+        if (requestedAction == PeopleCallNotifications.ACTION_OPEN_INCOMING ||
+            requestedAction == PeopleCallNotifications.ACTION_ANSWER
+        ) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                setShowWhenLocked(true)
+                setTurnScreenOn(true)
+            } else {
+                window.addFlags(
+                    WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                        WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+                )
+            }
+        }
         chatId = intent.getStringExtra(EXTRA_CHAT_ID).orEmpty()
         callId = intent.getStringExtra(EXTRA_CALL_ID).orEmpty()
         callerUid = intent.getStringExtra(EXTRA_CALLER_UID).orEmpty()

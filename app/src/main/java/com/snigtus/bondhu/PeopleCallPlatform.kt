@@ -111,11 +111,12 @@ internal object PeopleCallNotifications {
         val declineIntent = receiverIntent(context, ACTION_DECLINE, chatId, callId, circle)
         val answerPendingIntent = pendingActivity(context, notificationId xor 0x20000, answerIntent)
         val declinePendingIntent = pendingBroadcast(context, notificationId xor 0x10000, declineIntent)
-        val builder = NotificationCompat.Builder(context, INCOMING_CHANNEL_ID)
+        val language = DostStore(context).language()
+        fun incomingNotificationBuilder() = NotificationCompat.Builder(context, INCOMING_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.sym_call_incoming)
             .setContentTitle(
                 callLabel(
-                    DostStore(context).language(),
+                    language,
                     if (mediaType == "video") "Incoming video call" else "Incoming audio call",
                     if (mediaType == "video") "ভিডিও কল আসছে" else "অডিও কল আসছে",
                     if (mediaType == "video") "वीडियो कॉल आ रही है" else "ऑडियो कॉल आ रही है"
@@ -133,8 +134,11 @@ internal object PeopleCallNotifications {
         val canUseFullScreenIntent = Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
             context.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
         val useCallStyle = shouldUseIncomingCallStyle(Build.VERSION.SDK_INT, canUseFullScreenIntent)
+        if (!useCallStyle) {
+            Log.i(TAG, "Full-screen access is unavailable; using standard incoming-call actions.")
+        }
         val callStyleNotification = if (useCallStyle) {
-            builder
+            incomingNotificationBuilder()
                 .setStyle(NotificationCompat.CallStyle.forIncomingCall(
                     person,
                     declinePendingIntent,
@@ -144,10 +148,17 @@ internal object PeopleCallNotifications {
         } else {
             null
         }
-        val fallbackNotification = builder
-            .setStyle(null)
-            .addAction(android.R.drawable.sym_call_missed, "Decline", declinePendingIntent)
-            .addAction(android.R.drawable.sym_call_outgoing, "Answer", answerPendingIntent)
+        val fallbackNotification = incomingNotificationBuilder()
+            .addAction(
+                android.R.drawable.sym_call_missed,
+                LocalizedText.DECLINE.resolve(language),
+                declinePendingIntent
+            )
+            .addAction(
+                android.R.drawable.sym_call_outgoing,
+                LocalizedText.ANSWER.resolve(language),
+                answerPendingIntent
+            )
             .build()
         val notification = callStyleNotification ?: fallbackNotification
         val notificationManager = NotificationManagerCompat.from(context)
@@ -158,6 +169,7 @@ internal object PeopleCallNotifications {
                 Log.e(TAG, "Incoming-call notification could not be posted.", error)
                 return
             }
+            Log.w(TAG, "CallStyle was rejected; retrying with standard incoming-call actions.", error)
             try {
                 notificationManager.notify(notificationId, fallbackNotification)
             } catch (fallbackError: RuntimeException) {
@@ -635,8 +647,7 @@ class PeopleAudioCallService : Service() {
             startForeground(
                 PeopleCallNotifications.ONGOING_NOTIFICATION_ID,
                 notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL or
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or
                     if (mediaType == "video") ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA else 0
             )
         } else {
