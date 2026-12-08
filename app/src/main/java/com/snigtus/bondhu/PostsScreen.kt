@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 package com.snigtus.dost
 
 import android.Manifest
@@ -35,6 +37,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.ClickableText
@@ -89,6 +92,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
@@ -124,6 +128,7 @@ internal fun PostsScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
     val repository = remember(context) { PostsRepository(context) }
     val theme = postsThemeTokens(LocalDostThemePreset.current)
     var filter by rememberSaveable { mutableStateOf(PostsFeedFilter.ALL) }
@@ -134,6 +139,7 @@ internal fun PostsScreen(
     }
     var cursors by remember(filter, refreshKey) { mutableStateOf(PostsFeedCursors()) }
     var hasMore by remember { mutableStateOf(false) }
+    var paginationFailed by remember(filter, refreshKey) { mutableStateOf(false) }
     var mutedAuthors by remember { mutableStateOf(emptySet<String>()) }
     var loading by remember { mutableStateOf(false) }
     var loadingMore by remember { mutableStateOf(false) }
@@ -186,22 +192,48 @@ internal fun PostsScreen(
     }
     fun loadMore() {
         if (uid.isBlank() || !eligibility.canUsePosts || !hasMore || loading || loadingMore) return
+        val requestUid = uid
+        val requestFilter = filter
+        val requestRefreshKey = refreshKey
+        val requestCursors = cursors
+        paginationFailed = false
         loadingMore = true
         scope.launch {
             try {
-                val page = repository.feed(uid, filter, cursors)
+                val page = repository.feed(requestUid, requestFilter, requestCursors)
+                if (uid != requestUid || filter != requestFilter || refreshKey != requestRefreshKey) return@launch
                 posts = sortPostsNewestFirst((posts + page.posts).distinctBy { it.id })
                 cursors = page.cursors
                 hasMore = page.hasMore
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
+                if (uid != requestUid || filter != requestFilter || refreshKey != requestRefreshKey) return@launch
                 Log.e("Posts", "Could not load older Posts.", error)
+                paginationFailed = true
                 noticeMessage = postsFailure(language, error, "Could not load older posts. Try again.")
             } finally {
                 loadingMore = false
             }
         }
+    }
+
+    val visiblePosts = posts.filterNot { it.authorUid in mutedAuthors }
+
+    LaunchedEffect(filter, refreshKey) {
+        listState.scrollToItem(0)
+    }
+    LaunchedEffect(listState, filter, posts.size, hasMore, loading, loadingMore, paginationFailed) {
+        snapshotFlow {
+            val layout = listState.layoutInfo
+            val lastVisible = layout.visibleItemsInfo.lastOrNull()?.index ?: -1
+            layout.totalItemsCount > 0 && lastVisible >= layout.totalItemsCount - 5
+        }.collect { nearEnd ->
+            if (nearEnd && !paginationFailed) loadMore()
+        }
+    }
+    LaunchedEffect(visiblePosts.isEmpty(), hasMore, loading, loadingMore, paginationFailed) {
+        if (visiblePosts.isEmpty() && hasMore && !loading && !loadingMore && !paginationFailed) loadMore()
     }
 
     Column(Modifier.fillMaxSize().background(theme.pageBackground)) {
@@ -299,7 +331,6 @@ internal fun PostsScreen(
                 CircularProgressIndicator()
             }
         } else {
-            val visiblePosts = posts.filterNot { it.authorUid in mutedAuthors }
             if (visiblePosts.isEmpty()) {
                 Column(
                     Modifier.fillMaxSize(),
@@ -315,7 +346,14 @@ internal fun PostsScreen(
                     if (hasMore) {
                         TextButton(enabled = !loadingMore, onClick = ::loadMore) {
                             Text(
-                                postsText(language, if (loadingMore) "Loading…" else "Load older posts"),
+                                postsText(
+                                    language,
+                                    when {
+                                        loadingMore -> "Loading…"
+                                        paginationFailed -> "Retry"
+                                        else -> "Load older posts"
+                                    }
+                                ),
                                 color = theme.accent
                             )
                         }
@@ -323,24 +361,27 @@ internal fun PostsScreen(
                 }
             } else {
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(visiblePosts, key = { it.id }) { post ->
-                        PostCard(
-                            post = post,
-                            uid = uid,
-                            language = language,
-                            timeZoneId = timeZoneId,
-                            repository = repository,
-                            onEdit = { editingPost = post },
-                            onRemoved = { refreshKey++ },
-                            onMuted = { authorUid, muted ->
-                                mutedAuthors = if (muted) mutedAuthors + authorUid
-                                else mutedAuthors - authorUid
-                            },
-                            onNotice = { noticeMessage = it }
-                        )
+                        Box(Modifier.animateItem()) {
+                            PostCard(
+                                post = post,
+                                uid = uid,
+                                language = language,
+                                timeZoneId = timeZoneId,
+                                repository = repository,
+                                onEdit = { editingPost = post },
+                                onRemoved = { refreshKey++ },
+                                onMuted = { authorUid, muted ->
+                                    mutedAuthors = if (muted) mutedAuthors + authorUid
+                                    else mutedAuthors - authorUid
+                                },
+                                onNotice = { noticeMessage = it }
+                            )
+                        }
                     }
                     item {
                         if (hasMore) {
@@ -354,7 +395,14 @@ internal fun PostsScreen(
                                         Spacer(Modifier.width(8.dp))
                                     }
                                     Text(
-                                        postsText(language, if (loadingMore) "Loading…" else "Load older posts"),
+                                        postsText(
+                                            language,
+                                            when {
+                                                loadingMore -> "Loading…"
+                                                paginationFailed -> "Retry"
+                                                else -> "Load older posts"
+                                            }
+                                        ),
                                         color = theme.accent
                                     )
                                 }

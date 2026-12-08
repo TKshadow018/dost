@@ -17,5 +17,6 @@
     <exclude domain="file" path="posts-drafts/"/>
     <exclude domain="file" path="cipher/"/>
     <exclude domain="file" path="cipher_keys/"/>
+    <exclude domain="file" path="call-recordings/"/>
     <exclude domain="sharedpref" path="cipher_keys.xml"/>
 </full-backup-content>

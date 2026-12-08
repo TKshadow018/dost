@@ -47,6 +47,7 @@ import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.*
 
 private const val TEEN_LONG_SESSION_REMINDER_MILLIS = 60 * 60 * 1_000L
+private const val CHAT_MESSAGE_PAGE_SIZE = 50
 
 @Composable
 internal fun ChatScreen(
@@ -116,6 +117,14 @@ internal fun ChatScreen(
     }
     var searchQuery by remember { mutableStateOf("") }
     var showSearch by remember { mutableStateOf(false) }
+    var visibleMessageCount by remember(friend.id) { mutableIntStateOf(CHAT_MESSAGE_PAGE_SIZE) }
+    var pendingHistoryAnchor by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var loadingEarlierMessages by remember { mutableStateOf(false) }
+    var wasAtBottom by remember(friend.id) { mutableStateOf(true) }
+    var initialScrollCompleted by remember(friend.id) { mutableStateOf(false) }
+    var lastObservedMessageId by remember(friend.id) {
+        mutableStateOf(messages.lastOrNull()?.messageId.orEmpty())
+    }
     var sessionSummaries by remember(friend.id) { mutableStateOf(store.loadSessionSummaries(friend.id).takeLast(10).reversed()) }
     val latestRecap = sessionSummaries.firstOrNull { it.summary.isNotBlank() }
     val sharedTopics = remember(friend.id, sharedTopicRevision) {
@@ -129,13 +138,16 @@ internal fun ChatScreen(
     var aiFriendBlocked by remember(friend.id) { mutableStateOf(store.isAiFriendBlocked(friend.id)) }
     var showAiReportDialog by remember(friend.id) { mutableStateOf(false) }
     var aiReportReason by remember(friend.id) { mutableStateOf("") }
-    val displayedMessages = remember(messages, searchQuery, dismissedChatNoticeId) {
+    val filteredMessages = remember(messages, searchQuery, dismissedChatNoticeId) {
         messages.filter { message ->
             (!isChatNotice(message) || message.category == ERROR_MESSAGE_CATEGORY) &&
                 message.messageId != dismissedChatNoticeId
         }.let { conversation ->
             if (searchQuery.isBlank()) conversation else conversation.filter { it.content.contains(searchQuery, ignoreCase = true) }
         }
+    }
+    val displayedMessages = remember(filteredMessages, visibleMessageCount) {
+        filteredMessages.takeLast(visibleMessageCount)
     }
     val friendAgeBlocked = friendAgeResult(friend.age) != AccountAgeResult.VALID
     val profileBlocked = friend.profilePending || friendAgeBlocked || aiFriendBlocked
@@ -161,9 +173,61 @@ internal fun ChatScreen(
         ConversationManager.seedInitialGreeting(friend)
         onDispose { ConversationManager.closeChat(friend.id) }
     }
-    LaunchedEffect(messages.size, sending, error) {
-        val itemCount = displayedMessages.size + (if (sending && !waitingForSchedule) 1 else 0)
-        if (itemCount > 0) listState.animateScrollToItem(itemCount - 1)
+    LaunchedEffect(listState) {
+        snapshotFlow {
+            val layout = listState.layoutInfo
+            val lastVisible = layout.visibleItemsInfo.lastOrNull()?.index ?: -1
+            lastVisible >= layout.totalItemsCount - 3
+        }.collect { wasAtBottom = it }
+    }
+    LaunchedEffect(friend.id, searchQuery) {
+        visibleMessageCount = CHAT_MESSAGE_PAGE_SIZE
+        pendingHistoryAnchor = null
+        loadingEarlierMessages = false
+        listState.scrollToItem(0)
+    }
+    LaunchedEffect(listState, filteredMessages.size, visibleMessageCount, initialScrollCompleted) {
+        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .collect { (firstVisibleIndex, scrollOffset) ->
+                if (initialScrollCompleted && firstVisibleIndex <= 2 && pendingHistoryAnchor == null &&
+                    visibleMessageCount < filteredMessages.size
+                ) {
+                    val addedCount = minOf(
+                        CHAT_MESSAGE_PAGE_SIZE,
+                        filteredMessages.size - visibleMessageCount
+                    )
+                    pendingHistoryAnchor = (firstVisibleIndex + addedCount) to scrollOffset
+                    loadingEarlierMessages = true
+                    visibleMessageCount += addedCount
+                }
+            }
+    }
+    LaunchedEffect(displayedMessages.size) {
+        pendingHistoryAnchor?.let { (index, offset) ->
+            listState.scrollToItem(index, offset)
+            pendingHistoryAnchor = null
+            loadingEarlierMessages = false
+        }
+    }
+    LaunchedEffect(friend.id, messages.lastOrNull()?.messageId, sending, error) {
+        val latestMessageId = messages.lastOrNull()?.messageId.orEmpty()
+        val hasNewMessage = latestMessageId.isNotBlank() &&
+            lastObservedMessageId.isNotBlank() &&
+            latestMessageId != lastObservedMessageId
+        lastObservedMessageId = latestMessageId
+        if (hasNewMessage &&
+            filteredMessages.lastOrNull()?.messageId == latestMessageId &&
+            initialScrollCompleted &&
+            !wasAtBottom
+        ) {
+            visibleMessageCount++
+        }
+        if (displayedMessages.isEmpty() && !sending) return@LaunchedEffect
+        snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it > 0 }
+        if (!initialScrollCompleted || wasAtBottom) {
+            listState.animateScrollToItem(listState.layoutInfo.totalItemsCount - 1)
+        }
+        initialScrollCompleted = true
     }
     Scaffold(
         containerColor = messageTheme.conversationBackground,
@@ -423,6 +487,16 @@ internal fun ChatScreen(
                 verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.Bottom),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 12.dp)
             ) {
+                item(key = "older-messages") {
+                    if (visibleMessageCount < filteredMessages.size && loadingEarlierMessages) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        }
+                    }
+                }
                 if (showConversationStarters && messages.none { it.role == "user" } && !profileBlocked) item {
                     Card(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                         Column(
@@ -455,6 +529,7 @@ internal fun ChatScreen(
                     )
                 }
                 items(displayedMessages, key = { it.messageId }) { message ->
+                    Box(Modifier.animateItem()) {
                     MessageBubble(
                         message = message,
                         language = language,
@@ -515,6 +590,7 @@ internal fun ChatScreen(
                             }
                         } else null
                     )
+                    }
                 }
                 if (sending && waitingForSchedule) item {
                     Row(

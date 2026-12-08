@@ -46,6 +46,7 @@ import org.webrtc.VideoSource
 import org.webrtc.VideoTrack
 import org.webrtc.audio.AudioDeviceModule
 import org.webrtc.audio.JavaAudioDeviceModule
+import java.io.File
 import java.io.IOException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -83,7 +84,14 @@ internal data class PeopleCallUiState(
     val speakerOn: Boolean = false,
     val cameraEnabled: Boolean = true,
     val durationSeconds: Long = 0L,
-    val message: String = ""
+    val message: String = "",
+    val recordingRequested: Boolean = false,
+    val recordingPermitted: Boolean = false,
+    val recordingActive: Boolean = false,
+    val recordingFinalizing: Boolean = false,
+    val recordingPath: String = "",
+    val recordingStatus: String = "",
+    val extendedCall: Boolean = false
 )
 
 internal object PeopleCallEngineProvider {
@@ -106,6 +114,7 @@ internal class PeopleCallEngine(context: Context) {
 
     private var peerConnectionFactory: PeerConnectionFactory? = null
     private var audioDeviceModule: AudioDeviceModule? = null
+    @Volatile private var callRecording: PeopleCallRecording? = null
     private var audioSource: AudioSource? = null
     private var localAudioTrack: AudioTrack? = null
     private var videoSource: VideoSource? = null
@@ -132,6 +141,9 @@ internal class PeopleCallEngine(context: Context) {
     private var activeExpiresAtMillis = 0L
     private var localIsCaller = false
     private var activeCallAccepted = false
+    private var activeRecordingRequested = false
+    private var activeRecordingPermitted = false
+    private var activeExtendedCall = false
     private var remoteDescriptionSet = false
     private var settingRemoteDescription = false
     private var callStartedAtMillis = 0L
@@ -165,7 +177,9 @@ internal class PeopleCallEngine(context: Context) {
                 peerName = activePeerName,
                 mediaType = call.mediaType,
                 localIsCaller = false,
-                circle = circle
+                circle = circle,
+                recordingRequested = activeRecordingRequested,
+                extendedCall = activeExtendedCall
             )
             bindCallListener()
             scheduleRingTimeout(call.ringExpiresAtMillis)
@@ -180,29 +194,52 @@ internal class PeopleCallEngine(context: Context) {
         peerUid: String,
         peerName: String,
         mediaType: String = "audio",
-        circle: Boolean = false
+        circle: Boolean = false,
+        extendedCall: Boolean = false,
+        recordingRequested: Boolean = false
     ) {
         var newCallId = ""
         try {
             check(requireCurrentUid() == uid) { "Sign in again to place this call." }
             check(peerUid.isNotBlank() && peerUid != uid) { "This person is not available for a call." }
             check(mediaType in PEOPLE_CALL_MEDIA_TYPES) { "This call type is not supported." }
+            check(!circle || !recordingRequested) { "Call recording is unavailable for Circle calls." }
+            if (recordingRequested) {
+                check(BuildConfig.DOST_PREMIUM_ENABLED &&
+                    FirebaseAuthRepository(appContext).hasPremiumEntitlement()
+                ) { "Call recording requires an active Premium entitlement." }
+                check(DostStore(appContext).peopleCallRecordingConsent(peerUid)) {
+                    "Call recording requires consent for this contact."
+                }
+            }
             checkMicrophonePermission()
             if (mediaType == "video") checkCameraPermission()
-            prepareNewCall(uid, chatId, peerUid, peerName, mediaType, localIsCaller = true, circle = circle)
+            prepareNewCall(
+                uid,
+                chatId,
+                peerUid,
+                peerName,
+                mediaType,
+                localIsCaller = true,
+                circle = circle,
+                recordingRequested = recordingRequested,
+                extendedCall = extendedCall
+            )
             mutableState.value = PeopleCallUiState(
                 phase = PeopleCallPhase.STARTING,
                 chatId = chatId,
                 peerName = activePeerName,
                 mediaType = mediaType,
                 localIsCaller = true,
-                circle = circle
+                circle = circle,
+                recordingRequested = recordingRequested,
+                extendedCall = extendedCall
             )
             val connection = createPeerConnection(emptyList(), mediaType == "video")
             val offer = connection.createOfferAwait()
             val now = System.currentTimeMillis()
             val ringExpiry = now + RING_TIMEOUT_MILLIS
-            val expiresAt = now + MAX_CALL_DURATION_MILLIS
+            val expiresAt = now + if (extendedCall) EXTENDED_CALL_DURATION_MILLIS else MAX_CALL_DURATION_MILLIS
             newCallId = repository.createCall(
                 uid,
                 chatId,
@@ -211,7 +248,8 @@ internal class PeopleCallEngine(context: Context) {
                 offer.description,
                 ringExpiry,
                 expiresAt,
-                circle
+                circle,
+                recordingRequested
             )
             activeCallId = newCallId
             activeExpiresAtMillis = expiresAt
@@ -254,7 +292,7 @@ internal class PeopleCallEngine(context: Context) {
         }
     }
 
-    suspend fun answerIncoming() {
+    suspend fun answerIncoming(recordingConsent: Boolean = false) {
         try {
             checkMicrophonePermission()
             val uid = requireCurrentUid()
@@ -277,7 +315,18 @@ internal class PeopleCallEngine(context: Context) {
             drainRemoteCandidates()
             val answer = connection.createAnswerAwait()
             connection.setLocalDescriptionAwait(answer)
-            repository.answerCall(uid, activeChatId, activeCallId, answer.description, activeCircle)
+            activeRecordingPermitted = activeRecordingRequested &&
+                recordingConsent &&
+                !activeCircle &&
+                DostStore(appContext).peopleCallRecordingConsent(call.callerUid)
+            repository.answerCall(
+                uid,
+                activeChatId,
+                activeCallId,
+                answer.description,
+                activeCircle,
+                activeRecordingPermitted
+            )
             PeopleCallNotifications.cancelIncoming(appContext, activeCallId)
             activeCallAccepted = true
             bindCallListener()
@@ -292,7 +341,11 @@ internal class PeopleCallEngine(context: Context) {
                 mediaType = activeMediaType,
                 circle = activeCircle
             )
-            mutableState.value = mutableState.value.copy(message = "Connecting…")
+            mutableState.value = mutableState.value.copy(
+                message = "Connecting…",
+                recordingPermitted = activeRecordingPermitted,
+                recordingActive = false
+            )
             scheduleCallLimit(call.expiresAtMillis)
             scheduleConnectTimeout(CALL_CONNECT_TIMEOUT_MILLIS)
         } catch (error: Exception) {
@@ -367,6 +420,25 @@ internal class PeopleCallEngine(context: Context) {
         }
     }
 
+    fun stopRecording() {
+        if (localIsCaller) stopCallRecording()
+    }
+
+    fun deleteRecording() {
+        val path = mutableState.value.recordingPath
+        if (path.isBlank()) return
+        val directory = File(appContext.filesDir, "call-recordings").canonicalFile
+        val recording = File(path).canonicalFile
+        require(recording.parentFile == directory && recording.extension == "wav") {
+            "This recording is not stored in the private call-recordings folder."
+        }
+        check(!recording.exists() || recording.delete()) { "Could not delete the call recording." }
+        mutableState.value = mutableState.value.copy(
+            recordingPath = "",
+            recordingStatus = "Recording deleted."
+        )
+    }
+
     fun attachVideoRenderers(local: SurfaceViewRenderer, remote: SurfaceViewRenderer) {
         check(Looper.myLooper() == Looper.getMainLooper()) { "Video renderers must be attached on the main thread." }
         detachVideoRenderers()
@@ -419,6 +491,9 @@ internal class PeopleCallEngine(context: Context) {
         activeExpiresAtMillis = call.expiresAtMillis
         this.localIsCaller = localIsCaller
         activeCallAccepted = call.status == "accepted"
+        activeRecordingRequested = !circle && call.recordingRequested
+        activeRecordingPermitted = activeRecordingRequested && call.calleeRecordingConsent
+        activeExtendedCall = call.expiresAtMillis - call.ringExpiresAtMillis > MAX_CALL_DURATION_MILLIS
     }
 
     private fun shouldIgnoreIncomingCall(chatId: String, callId: String): Boolean {
@@ -436,7 +511,9 @@ internal class PeopleCallEngine(context: Context) {
         peerName: String,
         mediaType: String,
         localIsCaller: Boolean,
-        circle: Boolean
+        circle: Boolean,
+        recordingRequested: Boolean,
+        extendedCall: Boolean
     ) {
         releaseMedia()
         activeCircle = circle
@@ -446,6 +523,9 @@ internal class PeopleCallEngine(context: Context) {
         activePeerName = peerName.ifBlank { "Dost user" }.take(60)
         activeMediaType = mediaType
         this.localIsCaller = localIsCaller
+        activeRecordingRequested = recordingRequested
+        activeRecordingPermitted = recordingRequested
+        activeExtendedCall = extendedCall
         checkMicrophonePermission()
         if (mediaType == "video") checkCameraPermission()
         initializeFactory()
@@ -512,6 +592,8 @@ internal class PeopleCallEngine(context: Context) {
             val module = JavaAudioDeviceModule.builder(appContext)
                 .setUseHardwareAcousticEchoCanceler(true)
                 .setUseHardwareNoiseSuppressor(true)
+                .setSamplesReadyCallback { samples -> callRecording?.appendLocal(samples) }
+                .setPlaybackSamplesReadyCallback { samples -> callRecording?.appendRemote(samples) }
                 .createAudioDeviceModule()
             audioDeviceModule = module
             peerConnectionFactory = PeerConnectionFactory.builder()
@@ -668,6 +750,14 @@ internal class PeopleCallEngine(context: Context) {
             "accepted" -> if (localIsCaller && !remoteDescriptionSet && !settingRemoteDescription) {
                 val answer = call.answer ?: return
                 activeCallAccepted = true
+                activeRecordingRequested = !activeCircle && call.recordingRequested
+                activeRecordingPermitted = activeRecordingRequested && call.calleeRecordingConsent
+                mutableState.value = mutableState.value.copy(
+                    recordingRequested = activeRecordingRequested,
+                    recordingPermitted = activeRecordingPermitted,
+                    recordingActive = activeRecordingPermitted
+                )
+                if (activeRecordingPermitted) startCallRecording()
                 settingRemoteDescription = true
                 try {
                     peerConnection?.setRemoteDescriptionAwait(
@@ -752,11 +842,19 @@ internal class PeopleCallEngine(context: Context) {
             durationJob = scope.launch {
                 while (true) {
                     delay(1_000)
+                    val durationSeconds =
+                        ((System.currentTimeMillis() - callStartedAtMillis) / 1000).coerceAtLeast(0L)
                     mutableState.value = mutableState.value.copy(
                         phase = PeopleCallPhase.CONNECTED,
-                        durationSeconds = ((System.currentTimeMillis() - callStartedAtMillis) / 1000).coerceAtLeast(0L),
+                        durationSeconds = durationSeconds,
                         message = "Connected"
                     )
+                    if (durationSeconds >= MAX_CALL_RECORDING_SECONDS && callRecording != null) {
+                        stopCallRecording()
+                        mutableState.value = mutableState.value.copy(
+                            recordingStatus = "Recording stopped after 60 minutes."
+                        )
+                    }
                 }
             }
         } else {
@@ -808,6 +906,7 @@ internal class PeopleCallEngine(context: Context) {
     }
 
     private fun releaseMedia() {
+        stopCallRecording()
         mediaSessionId += 1
         callTimeoutJob?.cancel()
         callTimeoutJob = null
@@ -854,6 +953,9 @@ internal class PeopleCallEngine(context: Context) {
         activeMediaType = "audio"
         activeExpiresAtMillis = 0L
         activeCallAccepted = false
+        activeRecordingRequested = false
+        activeRecordingPermitted = false
+        activeExtendedCall = false
         callStartedAtMillis = 0L
         remoteDescriptionSet = false
         settingRemoteDescription = false
@@ -863,6 +965,55 @@ internal class PeopleCallEngine(context: Context) {
             audioModeActive = false
         }
         appContext.stopService(PeopleAudioCallService.intent(appContext))
+    }
+
+    private fun startCallRecording() {
+        if (!localIsCaller || activeCircle || !activeRecordingRequested ||
+            !activeRecordingPermitted || callRecording != null
+        ) return
+        try {
+            callRecording = PeopleCallRecording(appContext, activeCallId)
+            mutableState.value = mutableState.value.copy(
+                recordingActive = true,
+                recordingStatus = "Recording. The file stays on this device."
+            )
+        } catch (error: Exception) {
+            Log.e(TAG, "Could not start the People call recording.", error)
+            mutableState.value = mutableState.value.copy(
+                recordingActive = false,
+                recordingStatus = error.message ?: "Call recording could not start."
+            )
+        }
+    }
+
+    private fun stopCallRecording() {
+        val recorder = callRecording ?: return
+        callRecording = null
+        val recordingCallId = activeCallId
+        mutableState.value = mutableState.value.copy(
+            recordingActive = false,
+            recordingFinalizing = true
+        )
+        scope.launch {
+            try {
+                val file = recorder.finish()
+                if (mutableState.value.callId == recordingCallId) {
+                    mutableState.value = mutableState.value.copy(
+                        recordingFinalizing = false,
+                        recordingPath = file.absolutePath,
+                        recordingStatus = "Recording saved on this device."
+                    )
+                }
+            } catch (error: Exception) {
+                Log.e(TAG, "Could not finish the People call recording.", error)
+                if (mutableState.value.callId == recordingCallId) {
+                    mutableState.value = mutableState.value.copy(
+                        recordingFinalizing = false,
+                        recordingStatus = error.message ?: "Call recording could not be saved."
+                    )
+                }
+            }
+        }
     }
 
     private fun enterCommunicationAudioMode() {
@@ -980,6 +1131,7 @@ internal class PeopleCallEngine(context: Context) {
         const val TAG = "PeopleCall"
         const val RING_TIMEOUT_MILLIS = 55_000L
         const val MAX_CALL_DURATION_MILLIS = 55 * 60 * 1000L
+        const val EXTENDED_CALL_DURATION_MILLIS = 4 * 60 * 60 * 1000L
         const val VIDEO_WIDTH = 640
         const val VIDEO_HEIGHT = 480
         const val VIDEO_FPS = 24

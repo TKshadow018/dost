@@ -315,7 +315,7 @@ class DostStore(context: Context, requestedProfileNamespace: String? = null) {
                 listOf(messagesDirectory, chatImagesDirectory, systemFriendPhotosDirectory)
             } else {
                 listOf(File(context.filesDir, "profiles/$profileNamespace"))
-            }
+            } + File(context.filesDir, "call-recordings")
             directories.forEach { directory ->
                 check(!directory.exists() || directory.deleteRecursively()) {
                     "Could not remove all local account files."
@@ -421,6 +421,18 @@ class DostStore(context: Context, requestedProfileNamespace: String? = null) {
     fun hasPeopleCallAlertsChoice(): Boolean = preferences.contains("people_call_alerts_enabled")
     fun setPeopleCallAlertsEnabled(enabled: Boolean) {
         preferences.edit().putBoolean("people_call_alerts_enabled", enabled).apply()
+    }
+    fun hasPeopleCallRecordingConsentChoice(peerUid: String): Boolean {
+        require(peerUid.isNotBlank())
+        return preferences.contains(peopleCallRecordingConsentKey(peerUid))
+    }
+    fun peopleCallRecordingConsent(peerUid: String): Boolean {
+        require(peerUid.isNotBlank())
+        return preferences.getBoolean(peopleCallRecordingConsentKey(peerUid), false)
+    }
+    fun setPeopleCallRecordingConsent(peerUid: String, allowed: Boolean) {
+        require(peerUid.isNotBlank())
+        preferences.edit().putBoolean(peopleCallRecordingConsentKey(peerUid), allowed).apply()
     }
     fun peopleMessageNotificationsEnabled(): Boolean =
         preferences.getBoolean("people_message_notifications_enabled", true)
@@ -1136,6 +1148,9 @@ class DostStore(context: Context, requestedProfileNamespace: String? = null) {
         val safeId = friendId.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "unknown" }
         return File(messagesDirectory, "$safeId.json")
     }
+
+    private fun peopleCallRecordingConsentKey(peerUid: String): String =
+        "people_call_recording_consent_${sha256(peerUid)}"
 
     private fun peopleOutboxConversationDirectory(conversationId: String, create: Boolean): File? {
         require(conversationId.isNotBlank()) { "A conversation ID is required for the message outbox." }

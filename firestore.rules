@@ -1384,8 +1384,10 @@ service cloud.firestore {
           ])
           && data.keys().hasOnly([
             'callerUid', 'calleeUid', 'mediaType', 'status', 'offer',
-            'createdAt', 'updatedAt', 'ringExpiresAt', 'expiresAt'
+            'createdAt', 'updatedAt', 'ringExpiresAt', 'expiresAt', 'recordingRequested'
           ])
+          && (!data.keys().hasAny(['recordingRequested']) || data.recordingRequested is bool)
+          && (!data.keys().hasAny(['recordingRequested']) || data.recordingRequested == false)
           && data.mediaType in ['audio', 'video']
           && callId.matches('^[A-Za-z0-9_-]{1,128}$')
           && members is list
@@ -1401,7 +1403,7 @@ service cloud.firestore {
           && data.ringExpiresAt <= request.time + duration.value(120, 's')
           && data.expiresAt is timestamp
           && data.expiresAt > data.ringExpiresAt
-          && data.expiresAt <= request.time + duration.value(3600, 's')
+          && data.expiresAt <= request.time + duration.value(14400, 's')
           && validCircleCallParticipant(data)
           && mutualCircleContacts(data.callerUid, data.calleeUid);
       }
@@ -1416,6 +1418,16 @@ service cloud.firestore {
           && request.time < oldData.ringExpiresAt
           && changed.hasAll(['status', 'answer', 'updatedAt'])
           && validCircleCallDescription(newData.answer, 'answer')
+          && (!oldData.keys().hasAny(['recordingRequested'])
+            || oldData.recordingRequested != true
+            || (newData.keys().hasAny(['calleeRecordingConsent'])
+              && newData.calleeRecordingConsent is bool))
+          && (!newData.keys().hasAny(['calleeRecordingConsent'])
+            || newData.calleeRecordingConsent is bool)
+          && (oldData.keys().hasAny(['recordingRequested'])
+            && oldData.recordingRequested == true
+            || !newData.keys().hasAny(['calleeRecordingConsent'])
+            || newData.calleeRecordingConsent == false)
           && mutualCircleContacts(oldData.callerUid, oldData.calleeUid);
         let rejecting = newData.status == 'rejected'
           && oldData.status == 'ringing'
@@ -1434,7 +1446,7 @@ service cloud.firestore {
           && oldData.status == 'accepted'
           && changed.hasOnly(['status', 'updatedAt']);
         return validCircleCallParticipant(oldData)
-          && changed.hasOnly(['status', 'answer', 'updatedAt'])
+          && changed.hasOnly(['status', 'answer', 'updatedAt', 'calleeRecordingConsent'])
           && newData.callerUid == oldData.callerUid
           && newData.calleeUid == oldData.calleeUid
           && newData.mediaType == oldData.mediaType
@@ -1543,8 +1555,9 @@ service cloud.firestore {
           ])
           && data.keys().hasOnly([
             'callerUid', 'calleeUid', 'mediaType', 'status', 'offer',
-            'createdAt', 'updatedAt', 'ringExpiresAt', 'expiresAt'
+            'createdAt', 'updatedAt', 'ringExpiresAt', 'expiresAt', 'recordingRequested'
           ])
+          && (!data.keys().hasAny(['recordingRequested']) || data.recordingRequested is bool)
           && (!data.keys().hasAny(['mediaType']) || data.mediaType in ['audio', 'video'])
           && callId.matches('^[A-Za-z0-9_-]{1,128}$')
           && data.callerUid == request.auth.uid
@@ -1558,7 +1571,7 @@ service cloud.firestore {
           && data.ringExpiresAt <= request.time + duration.value(120, 's')
           && data.expiresAt is timestamp
           && data.expiresAt > data.ringExpiresAt
-          && data.expiresAt <= request.time + duration.value(3600, 's')
+          && data.expiresAt <= request.time + duration.value(14400, 's')
           && validCallParticipant(data);
       }
 
@@ -1570,7 +1583,17 @@ service cloud.firestore {
           && oldData.status == 'ringing'
           && request.auth.uid == oldData.calleeUid
           && changed.hasAll(['status', 'answer', 'updatedAt'])
-          && validCallDescription(newData.answer, 'answer');
+          && validCallDescription(newData.answer, 'answer')
+          && (!oldData.keys().hasAny(['recordingRequested'])
+            || oldData.recordingRequested != true
+            || (newData.keys().hasAny(['calleeRecordingConsent'])
+              && newData.calleeRecordingConsent is bool))
+          && (!newData.keys().hasAny(['calleeRecordingConsent'])
+            || newData.calleeRecordingConsent is bool)
+          && (oldData.keys().hasAny(['recordingRequested'])
+            && oldData.recordingRequested == true
+            || !newData.keys().hasAny(['calleeRecordingConsent'])
+            || newData.calleeRecordingConsent == false);
         let rejecting = newData.status == 'rejected'
           && oldData.status == 'ringing'
           && request.auth.uid == oldData.calleeUid
@@ -1588,7 +1611,7 @@ service cloud.firestore {
           && oldData.status == 'accepted'
           && changed.hasOnly(['status', 'updatedAt']);
         return validCallParticipant(oldData)
-          && changed.hasOnly(['status', 'answer', 'updatedAt'])
+          && changed.hasOnly(['status', 'answer', 'updatedAt', 'calleeRecordingConsent'])
           && newData.callerUid == oldData.callerUid
           && newData.calleeUid == oldData.calleeUid
           && newData.offer == oldData.offer

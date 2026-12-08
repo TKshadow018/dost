@@ -166,6 +166,8 @@ internal fun PeopleScreen(
     var reportSubmitError by remember { mutableStateOf("") }
     var blockProfileConfirmation by remember { mutableStateOf<PublicPersonProfile?>(null) }
     var reportProfile by remember { mutableStateOf<PublicPersonProfile?>(null) }
+    var pendingCallRecordingConsent by remember { mutableStateOf<PublicPersonProfile?>(null) }
+    var pendingContactAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     var profileReportReason by rememberSaveable(uid) { mutableStateOf("") }
     var callAlertsEnabled by remember(uid) {
         mutableStateOf(
@@ -855,9 +857,10 @@ internal fun PeopleScreen(
                             reportProfile = it
                         },
                         onSelect = { person ->
-                            busy = true
-                            fatalError = ""
-                            scope.launch {
+                            val addContact = {
+                                busy = true
+                                fatalError = ""
+                                scope.launch {
                                 try {
                                     when (val result = repository.startConversationOrRequest(uid, currentProfile, person)) {
                                         is PeopleContactStartResult.Conversation -> onOpenConversation(result.value)
@@ -955,6 +958,13 @@ internal fun PeopleScreen(
                                 } finally {
                                     busy = false
                                 }
+                                }
+                            }
+                            if (store.hasPeopleCallRecordingConsentChoice(person.uid)) {
+                                addContact()
+                            } else {
+                                pendingCallRecordingConsent = person
+                                pendingContactAction = addContact
                             }
                         }
                     )
@@ -1134,9 +1144,10 @@ internal fun PeopleScreen(
                                 enabled = !busy,
                                 canAccept = isPublic,
                                 onAccept = {
-                                    busy = true
-                                    fatalError = ""
-                                    scope.launch {
+                                    val acceptContact = {
+                                        busy = true
+                                        fatalError = ""
+                                        scope.launch {
                                         try {
                                             val conversation = repository.acceptContactRequest(uid, request)
                                             onOpenConversation(conversation)
@@ -1149,6 +1160,13 @@ internal fun PeopleScreen(
                                         } finally {
                                             busy = false
                                         }
+                                        }
+                                    }
+                                    if (store.hasPeopleCallRecordingConsentChoice(request.sender.uid)) {
+                                        acceptContact()
+                                    } else {
+                                        pendingCallRecordingConsent = request.sender
+                                        pendingContactAction = acceptContact
                                     }
                                 },
                                 onIgnore = {
@@ -1179,6 +1197,52 @@ internal fun PeopleScreen(
                 }
             }
         }
+    }
+
+    pendingCallRecordingConsent?.let { person ->
+        AlertDialog(
+            onDismissRequest = {
+                if (!busy) {
+                    pendingCallRecordingConsent = null
+                    pendingContactAction = null
+                }
+            },
+            title = {
+                Text(socialLabel(language, "Call recording consent", "কল রেকর্ডিং সম্মতি", "कॉल रिकॉर्डिंग की सहमति"))
+            },
+            text = {
+                Text(
+                    socialLabel(
+                        language,
+                        "Allow this person to request call recording in future calls? Recording is a premium option, stays on the caller's device, and starts only when both people separately agree for that call. You can continue without allowing recording.",
+                        "ভবিষ্যতের কলে এই ব্যক্তিকে কল রেকর্ডিংয়ের অনুরোধ করার অনুমতি দেবেন? রেকর্ডিং প্রিমিয়াম সুবিধা, কলকারীর ডিভাইসেই থাকবে এবং সেই কলে দুজন আলাদাভাবে সম্মতি দিলেই শুরু হবে। রেকর্ডিং অনুমতি না দিয়েও এগিয়ে যেতে পারেন।",
+                        "क्या आप इस व्यक्ति को भविष्य की कॉल में रिकॉर्डिंग का अनुरोध करने देंगे? रिकॉर्डिंग प्रीमियम सुविधा है, कॉल करने वाले के डिवाइस पर रहती है, और उस कॉल के लिए दोनों लोगों की अलग-अलग सहमति के बाद ही शुरू होती है। आप रिकॉर्डिंग की अनुमति दिए बिना भी आगे बढ़ सकते हैं।"
+                    )
+                )
+            },
+            confirmButton = {
+                TextButton(enabled = !busy, onClick = {
+                    store.setPeopleCallRecordingConsent(person.uid, true)
+                    val action = pendingContactAction
+                    pendingCallRecordingConsent = null
+                    pendingContactAction = null
+                    action?.invoke()
+                }) {
+                    Text(socialLabel(language, "Allow requests", "অনুমতি দিন", "अनुमति दें"))
+                }
+            },
+            dismissButton = {
+                TextButton(enabled = !busy, onClick = {
+                    store.setPeopleCallRecordingConsent(person.uid, false)
+                    val action = pendingContactAction
+                    pendingCallRecordingConsent = null
+                    pendingContactAction = null
+                    action?.invoke()
+                }) {
+                    Text(socialLabel(language, "Continue without recording", "রেকর্ডিং ছাড়া এগিয়ে যান", "रिकॉर्डिंग के बिना जारी रखें"))
+                }
+            }
+        )
     }
 
     if (deleteProfileConfirmation) {
