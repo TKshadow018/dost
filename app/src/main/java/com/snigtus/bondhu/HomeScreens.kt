@@ -16,6 +16,7 @@ import androidx.activity.result.contract.*
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
@@ -40,6 +41,7 @@ import androidx.compose.runtime.saveable.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.res.*
 import androidx.compose.ui.semantics.contentDescription
@@ -1285,7 +1287,7 @@ internal fun MainNavigationScaffold(
     selectedTab: MainTab,
     exploreEnabled: Boolean,
     onSelectTab: (MainTab) -> Unit,
-    content: @Composable () -> Unit
+    content: @Composable (MainTab) -> Unit
 ) {
     Scaffold(
         bottomBar = {
@@ -1337,8 +1339,47 @@ internal fun MainNavigationScaffold(
             }
         }
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
-            content()
+        val tabs = mainNavigationTabs(exploreEnabled)
+        val swipeThreshold = with(LocalDensity.current) { 80.dp.toPx() }
+        Box(
+            Modifier.fillMaxSize()
+                .padding(padding)
+                .pointerInput(selectedTab, exploreEnabled) {
+                    var horizontalDrag = 0f
+                    detectHorizontalDragGestures(
+                        onHorizontalDrag = { change, amount ->
+                            horizontalDrag += amount
+                            change.consume()
+                        },
+                        onDragEnd = {
+                            val currentIndex = tabs.indexOf(selectedTab)
+                            when {
+                                horizontalDrag <= -swipeThreshold && currentIndex < tabs.lastIndex ->
+                                    onSelectTab(tabs[currentIndex + 1])
+                                horizontalDrag >= swipeThreshold && currentIndex > 0 ->
+                                    onSelectTab(tabs[currentIndex - 1])
+                            }
+                            horizontalDrag = 0f
+                        },
+                        onDragCancel = { horizontalDrag = 0f }
+                    )
+                }
+        ) {
+            AnimatedContent(
+                targetState = selectedTab,
+                transitionSpec = {
+                    val forward = tabs.indexOf(targetState) >= tabs.indexOf(initialState)
+                    (slideInHorizontally(tween(240)) { if (forward) it / 3 else -it / 3 } +
+                        fadeIn(tween(180)))
+                        .togetherWith(
+                            slideOutHorizontally(tween(240)) { if (forward) -it / 3 else it / 3 } +
+                                fadeOut(tween(180))
+                        )
+                },
+                label = "mainTabTransition"
+            ) { tab ->
+                content(tab)
+            }
         }
     }
 }

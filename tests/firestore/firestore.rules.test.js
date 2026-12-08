@@ -94,6 +94,7 @@ function callOffer({
   callerUid = "alice",
   calleeUid = "bob",
   mediaType = "audio",
+  recordingRequested = false,
   ringExpiresAt = new Date(Date.now() + 60_000),
   expiresAt = new Date(Date.now() + 3_000_000),
 } = {}) {
@@ -101,6 +102,7 @@ function callOffer({
     callerUid,
     calleeUid,
     mediaType,
+    recordingRequested,
     status: "ringing",
     offer: { type: "offer", sdp: "v=0\r\naudio-only-offer" },
     createdAt: serverTimestamp(),
@@ -1097,16 +1099,30 @@ test("audio and video calls are limited to adult chat participants and valid sta
     doc(alice, "peopleChats/alice-bob/calls/video-call"),
     callOffer({ mediaType: "video" }),
   ));
+  await assertSucceeds(setDoc(
+    doc(alice, "peopleChats/alice-bob/calls/extended-call"),
+    callOffer({ expiresAt: new Date(Date.now() + 4 * 3_600_000) }),
+  ));
+  await assertFails(setDoc(
+    doc(alice, "peopleChats/alice-bob/calls/too-long-call"),
+    callOffer({ expiresAt: new Date(Date.now() + 4 * 3_600_000 + 1_000) }),
+  ));
   await assertFails(setDoc(
     doc(alice, "peopleChats/alice-bob/calls/unsupported-call"),
     callOffer({ mediaType: "screen" }),
   ));
   const legacyAudioCall = callOffer();
   delete legacyAudioCall.mediaType;
+  delete legacyAudioCall.recordingRequested;
   await assertSucceeds(setDoc(
     doc(alice, "peopleChats/alice-bob/calls/legacy-audio-call"),
     legacyAudioCall,
   ));
+  await assertSucceeds(updateDoc(doc(bob, "peopleChats/alice-bob/calls/legacy-audio-call"), {
+    status: "accepted",
+    answer: { type: "answer", sdp: "v=0\r\naudio-answer" },
+    updatedAt: serverTimestamp(),
+  }));
   await assertFails(updateDoc(doc(alice, "peopleChats/alice-bob/calls/video-call"), {
     mediaType: "audio",
     updatedAt: serverTimestamp(),
@@ -1133,6 +1149,37 @@ test("audio and video calls are limited to adult chat participants and valid sta
   await assertSucceeds(updateDoc(doc(bob, "peopleChats/alice-bob/calls/call-1"), {
     status: "accepted",
     answer: { type: "answer", sdp: "v=0\r\naudio-answer" },
+    updatedAt: serverTimestamp(),
+  }));
+  const recordingCallRef = doc(alice, "peopleChats/alice-bob/calls/recording-call");
+  await assertSucceeds(setDoc(recordingCallRef, callOffer({ recordingRequested: true })));
+  await assertFails(updateDoc(doc(bob, "peopleChats/alice-bob/calls/recording-call"), {
+    status: "accepted",
+    answer: { type: "answer", sdp: "v=0\r\naudio-answer" },
+    updatedAt: serverTimestamp(),
+  }));
+  await assertFails(updateDoc(doc(bob, "peopleChats/alice-bob/calls/recording-call"), {
+    status: "accepted",
+    answer: { type: "answer", sdp: "v=0\r\naudio-answer" },
+    calleeRecordingConsent: "yes",
+    updatedAt: serverTimestamp(),
+  }));
+  await assertSucceeds(updateDoc(doc(bob, "peopleChats/alice-bob/calls/recording-call"), {
+    status: "accepted",
+    answer: { type: "answer", sdp: "v=0\r\naudio-answer" },
+    calleeRecordingConsent: true,
+    updatedAt: serverTimestamp(),
+  }));
+  const declinedRecordingCallRef = doc(alice, "peopleChats/alice-bob/calls/recording-declined");
+  await assertSucceeds(setDoc(declinedRecordingCallRef, callOffer({ recordingRequested: true })));
+  await assertSucceeds(updateDoc(doc(bob, "peopleChats/alice-bob/calls/recording-declined"), {
+    status: "accepted",
+    answer: { type: "answer", sdp: "v=0\r\naudio-answer" },
+    calleeRecordingConsent: false,
+    updatedAt: serverTimestamp(),
+  }));
+  await assertFails(updateDoc(doc(bob, "peopleChats/alice-bob/calls/recording-declined"), {
+    calleeRecordingConsent: true,
     updatedAt: serverTimestamp(),
   }));
   await assertSucceeds(updateDoc(callRef, {
@@ -2864,6 +2911,7 @@ test("Circle friends of any age can ring, answer and end audio and video calls",
   await assertSucceeds(updateDoc(doc(child, `circleDirectChats/${chatId}/calls/audio-1`), {
     status: "accepted",
     answer: { type: "answer", sdp: "v=0\r\nanswer" },
+    calleeRecordingConsent: false,
     updatedAt: serverTimestamp(),
   }));
   await assertSucceeds(updateDoc(doc(child, `circleDirectChats/${chatId}/calls/audio-1`), {
@@ -2918,7 +2966,18 @@ test("Circle calls reject outsiders, forged shapes, non-contacts and blocked peo
   delete noMedia.mediaType;
   await assertFails(setDoc(doc(alice, callPath("nomedia")), noMedia));
   await assertFails(setDoc(doc(alice, callPath("expired")), callOffer({ ringExpiresAt: new Date(Date.now() - 1_000) })));
-  await assertFails(setDoc(doc(alice, callPath("long")), callOffer({ expiresAt: new Date(Date.now() + 2 * 3_600_000) })));
+  await assertSucceeds(setDoc(
+    doc(alice, callPath("extended")),
+    callOffer({ expiresAt: new Date(Date.now() + 4 * 3_600_000) }),
+  ));
+  await assertFails(setDoc(
+    doc(alice, callPath("too-long")),
+    callOffer({ expiresAt: new Date(Date.now() + 4 * 3_600_000 + 1_000) }),
+  ));
+  await assertFails(setDoc(
+    doc(alice, callPath("recording")),
+    callOffer({ recordingRequested: true }),
+  ));
   // Nobody can delete call docs.
   await assertFails(deleteDoc(doc(alice, callPath("ok"))));
 

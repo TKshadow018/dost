@@ -329,7 +329,9 @@ internal data class PeopleCallRecord(
     val offer: PeopleCallDescription,
     val answer: PeopleCallDescription?,
     val ringExpiresAtMillis: Long,
-    val expiresAtMillis: Long
+    val expiresAtMillis: Long,
+    val recordingRequested: Boolean = false,
+    val calleeRecordingConsent: Boolean = false
 )
 
 internal val PEOPLE_CALL_MEDIA_TYPES = setOf("audio", "video")
@@ -1225,7 +1227,8 @@ internal class PeopleRepository(context: Context) {
         offerSdp: String,
         ringExpiresAtMillis: Long,
         expiresAtMillis: Long,
-        circle: Boolean = false
+        circle: Boolean = false,
+        recordingRequested: Boolean = false
     ): String {
         requireSignedIn(uid)
         require(peerUid.isNotBlank() && peerUid != uid)
@@ -1246,7 +1249,8 @@ internal class PeopleRepository(context: Context) {
             "createdAt" to FieldValue.serverTimestamp(),
             "updatedAt" to FieldValue.serverTimestamp(),
             "ringExpiresAt" to Timestamp(Date(ringExpiresAtMillis)),
-            "expiresAt" to Timestamp(Date(expiresAtMillis))
+            "expiresAt" to Timestamp(Date(expiresAtMillis)),
+            "recordingRequested" to recordingRequested
         )).await()
         return call.id
     }
@@ -1350,14 +1354,16 @@ internal class PeopleRepository(context: Context) {
         chatId: String,
         callId: String,
         answerSdp: String,
-        circle: Boolean = false
+        circle: Boolean = false,
+        recordingConsent: Boolean = false
     ) {
         requireSignedIn(uid)
         require(answerSdp.isNotBlank() && answerSdp.length <= MAX_CALL_SDP_LENGTH)
         callReference(chatId, callId, circle).update(mapOf(
             "status" to "accepted",
             "answer" to mapOf("type" to "answer", "sdp" to answerSdp),
-            "updatedAt" to FieldValue.serverTimestamp()
+            "updatedAt" to FieldValue.serverTimestamp(),
+            "calleeRecordingConsent" to recordingConsent
         )).await()
     }
 
@@ -1609,7 +1615,9 @@ internal class PeopleRepository(context: Context) {
             ringExpiresAtMillis = getTimestamp("ringExpiresAt")?.toDate()?.time
                 ?: error("A call is missing its ring expiry."),
             expiresAtMillis = getTimestamp("expiresAt")?.toDate()?.time
-                ?: error("A call is missing its expiry.")
+                ?: error("A call is missing its expiry."),
+            recordingRequested = getBoolean("recordingRequested") ?: false,
+            calleeRecordingConsent = getBoolean("calleeRecordingConsent") ?: false
         )
     }
 

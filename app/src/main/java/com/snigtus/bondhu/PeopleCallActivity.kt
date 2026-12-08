@@ -1,11 +1,14 @@
 package com.snigtus.dost
 
 import android.Manifest
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -20,18 +23,24 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -41,10 +50,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import com.snigtus.dost.ui.theme.DostTheme
 import kotlinx.coroutines.launch
 import org.webrtc.SurfaceViewRenderer
+import java.io.File
 
 class PeopleCallActivity : ComponentActivity() {
     private val engine by lazy { PeopleCallEngineProvider.get(applicationContext) }
@@ -60,6 +73,14 @@ class PeopleCallActivity : ComponentActivity() {
     private var circle = false
     private var uid = ""
     private var language = AppLanguage.ENGLISH
+    private var showCallSetup by mutableStateOf(false)
+    private var callSetupLoading by mutableStateOf(false)
+    private var hasPremiumCallRecording by mutableStateOf(false)
+    private var contactRecordingConsent = false
+    private var requestedExtendedCall = false
+    private var requestedCallRecording = false
+    private var requestedAnswerRecordingConsent = false
+    private var immersiveCallScreen by mutableStateOf(false)
 
     private val callPermissions = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -119,6 +140,7 @@ class PeopleCallActivity : ComponentActivity() {
         language = store.language()
         uid = FirebaseAuthRepository(applicationContext).currentAccount?.uid.orEmpty()
         peerUid = if (uid == callerUid) calleeUid else callerUid
+        contactRecordingConsent = peerUid.isNotBlank() && store.peopleCallRecordingConsent(peerUid)
 
         setContent {
             DostTheme(preset = store.themePreset()) {
@@ -130,28 +152,79 @@ class PeopleCallActivity : ComponentActivity() {
                         language = language,
                         state = state,
                         engine = engine,
-                        onAnswer = { requestCallPermissions(PeopleCallNotifications.ACTION_ANSWER, state.mediaType) },
+                        showOutgoingSetup = showCallSetup,
+                        callSetupLoading = callSetupLoading,
+                        canRecordThisCall = hasPremiumCallRecording && contactRecordingConsent && !circle,
+                        canAllowIncomingRecording = contactRecordingConsent && !circle,
+                        immersiveCallScreen = immersiveCallScreen,
+                        onCancelSetup = { finish() },
+                        onStartOutgoing = { extended, record ->
+                            showCallSetup = false
+                            requestCallPermissions(
+                                ACTION_START_OUTGOING,
+                                requestedMediaType,
+                                extendedCall = extended,
+                                recordCall = record
+                            )
+                        },
+                        onAnswer = { allowRecording ->
+                            requestCallPermissions(
+                                PeopleCallNotifications.ACTION_ANSWER,
+                                state.mediaType,
+                                answerRecordingConsent = allowRecording
+                            )
+                        },
                         onDecline = { finishIncomingCall() },
                         onEnd = { endCall() },
                         onToggleMute = { engine.setMuted(!state.muted) },
                         onToggleSpeaker = { engine.setSpeakerphone(!state.speakerOn) },
                         onToggleCamera = { engine.setVideoEnabled(!state.cameraEnabled) },
+                        onToggleFullscreen = { setImmersiveCallScreen(!immersiveCallScreen) },
+                        onStopRecording = { engine.stopRecording() },
+                        onShareRecording = ::shareRecording,
+                        onDeleteRecording = ::deleteRecording,
                         onDone = { finish() }
                     )
                 }
             }
         }
         when (requestedAction) {
-            ACTION_START_OUTGOING -> requestCallPermissions(requestedAction, requestedMediaType)
+            ACTION_START_OUTGOING -> {
+                showCallSetup = true
+                callSetupLoading = true
+                lifecycleScope.launch {
+                    try {
+                        hasPremiumCallRecording = BuildConfig.DOST_PREMIUM_ENABLED &&
+                            FirebaseAuthRepository(applicationContext).hasPremiumEntitlement()
+                    } catch (error: Exception) {
+                        Log.e(TAG, "Could not verify the call-recording premium entitlement.", error)
+                    } finally {
+                        callSetupLoading = false
+                    }
+                }
+            }
             PeopleCallNotifications.ACTION_ANSWER ->
                 if (!hasDifferentActiveCall()) requestCallPermissions(requestedAction, requestedMediaType)
             PeopleCallNotifications.ACTION_OPEN_INCOMING -> openIncomingCall()
         }
     }
 
-    private fun requestCallPermissions(action: String, mediaType: String) {
+    private fun requestCallPermissions(
+        action: String,
+        mediaType: String,
+        extendedCall: Boolean = false,
+        recordCall: Boolean = false,
+        answerRecordingConsent: Boolean = false
+    ) {
         requestedAction = action
         requestedMediaType = mediaType
+        requestedExtendedCall = extendedCall
+        requestedCallRecording = canRequestCallRecording(
+            isPremium = hasPremiumCallRecording,
+            contactConsent = contactRecordingConsent && !circle,
+            callConsent = recordCall
+        )
+        requestedAnswerRecordingConsent = answerRecordingConsent && contactRecordingConsent && !circle
         val permissions = buildList {
             add(Manifest.permission.RECORD_AUDIO)
             if (mediaType == "video") add(Manifest.permission.CAMERA)
@@ -173,8 +246,16 @@ class PeopleCallActivity : ComponentActivity() {
                 return@launch
             }
             when (requestedAction) {
-                ACTION_START_OUTGOING ->
-                    engine.startOutgoing(uid, chatId, peerUid, peerName, requestedMediaType, circle)
+                ACTION_START_OUTGOING -> engine.startOutgoing(
+                    uid,
+                    chatId,
+                    peerUid,
+                    peerName,
+                    requestedMediaType,
+                    circle,
+                    extendedCall = requestedExtendedCall,
+                    recordingRequested = requestedCallRecording
+                )
                 PeopleCallNotifications.ACTION_ANSWER -> {
                     engine.openIncoming(uid, chatId, callId, peerName, circle)
                     if (engine.state.value.phase == PeopleCallPhase.INCOMING &&
@@ -185,9 +266,13 @@ class PeopleCallActivity : ComponentActivity() {
                             ContextCompat.checkSelfPermission(this@PeopleCallActivity, Manifest.permission.CAMERA) !=
                             PackageManager.PERMISSION_GRANTED
                         ) {
-                            requestCallPermissions(PeopleCallNotifications.ACTION_ANSWER, "video")
+                            requestCallPermissions(
+                                PeopleCallNotifications.ACTION_ANSWER,
+                                "video",
+                                answerRecordingConsent = requestedAnswerRecordingConsent
+                            )
                         } else {
-                            engine.answerIncoming()
+                            engine.answerIncoming(requestedAnswerRecordingConsent)
                         }
                     }
                 }
@@ -227,12 +312,60 @@ class PeopleCallActivity : ComponentActivity() {
         lifecycleScope.launch {
             try {
                 engine.endCall()
-                finish()
             } catch (error: Exception) {
                 Log.e(TAG, "Could not end the People call.", error)
                 engine.reportPermissionDenied(error.message ?: "Could not end this call.")
             }
         }
+    }
+
+    private fun shareRecording() {
+        val path = engine.state.value.recordingPath
+        if (path.isBlank()) return
+        try {
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", File(path))
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "audio/wav"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(shareIntent, "Share call recording"))
+        } catch (error: ActivityNotFoundException) {
+            Toast.makeText(this, "No app is available to share this recording.", Toast.LENGTH_SHORT).show()
+        } catch (error: IllegalArgumentException) {
+            Log.e(TAG, "Could not share the private call recording.", error)
+            Toast.makeText(this, "Could not share this recording.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun deleteRecording() {
+        try {
+            engine.deleteRecording()
+        } catch (error: Exception) {
+            Log.e(TAG, "Could not delete the call recording.", error)
+            Toast.makeText(
+                this,
+                error.message ?: "Could not delete this recording.",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    private fun setImmersiveCallScreen(enabled: Boolean) {
+        immersiveCallScreen = enabled
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        if (enabled) {
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    override fun onDestroy() {
+        if (immersiveCallScreen) setImmersiveCallScreen(false)
+        super.onDestroy()
     }
 
     companion object {
@@ -255,14 +388,29 @@ private fun PeopleCallScreen(
     language: AppLanguage,
     state: PeopleCallUiState,
     engine: PeopleCallEngine,
-    onAnswer: () -> Unit,
+    showOutgoingSetup: Boolean,
+    callSetupLoading: Boolean,
+    canRecordThisCall: Boolean,
+    canAllowIncomingRecording: Boolean,
+    immersiveCallScreen: Boolean,
+    onCancelSetup: () -> Unit,
+    onStartOutgoing: (extendedCall: Boolean, recordCall: Boolean) -> Unit,
+    onAnswer: (allowRecording: Boolean) -> Unit,
     onDecline: () -> Unit,
     onEnd: () -> Unit,
     onToggleMute: () -> Unit,
     onToggleSpeaker: () -> Unit,
     onToggleCamera: () -> Unit,
+    onToggleFullscreen: () -> Unit,
+    onStopRecording: () -> Unit,
+    onShareRecording: () -> Unit,
+    onDeleteRecording: () -> Unit,
     onDone: () -> Unit
 ) {
+    var extendedCallSelected by rememberSaveable { mutableStateOf(false) }
+    var recordingSelected by rememberSaveable { mutableStateOf(false) }
+    var incomingRecordingAllowed by rememberSaveable(state.callId) { mutableStateOf(false) }
+    var showDeleteRecordingConfirmation by rememberSaveable { mutableStateOf(false) }
     val title = when {
         state.circle && state.mediaType == "video" -> LocalizedText.CIRCLE_VIDEO_CALL.resolve(language)
         state.circle -> LocalizedText.CIRCLE_AUDIO_CALL.resolve(language)
@@ -330,6 +478,34 @@ private fun PeopleCallScreen(
             )
             Spacer(Modifier.height(12.dp))
             Text(status, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+            if (state.recordingRequested && state.phase !in setOf(PeopleCallPhase.FINISHED, PeopleCallPhase.FAILED)) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    when {
+                        state.recordingFinalizing -> LocalizedText.CALL_RECORDING_FINALIZING.resolve(language)
+                        state.recordingActive -> LocalizedText.CALL_RECORDING_ACTIVE.resolve(language)
+                        state.recordingPermitted && !state.localIsCaller ->
+                            LocalizedText.CALL_RECORDING_ALLOWED.resolve(language)
+                        state.recordingPermitted -> state.recordingStatus
+                        state.phase == PeopleCallPhase.INCOMING ->
+                            LocalizedText.CALL_RECORDING_INCOMING_NOTICE.resolve(language)
+                        state.phase in setOf(PeopleCallPhase.STARTING, PeopleCallPhase.RINGING) ->
+                            LocalizedText.CALL_RECORDING_WAITING.resolve(language)
+                        else -> LocalizedText.CALL_RECORDING_NOT_ALLOWED.resolve(language)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+            }
+            if (state.recordingStatus.isNotBlank()) {
+                Text(
+                    state.recordingStatus,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+            }
             if (state.phase == PeopleCallPhase.STARTING || state.phase == PeopleCallPhase.CONNECTING ||
                 state.phase == PeopleCallPhase.LOADING
             ) {
@@ -338,12 +514,42 @@ private fun PeopleCallScreen(
             }
             Spacer(Modifier.height(36.dp))
             when (state.phase) {
-                PeopleCallPhase.INCOMING -> Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    OutlinedButton(onClick = onDecline) {
-                        Text(LocalizedText.DECLINE.resolve(language))
+                PeopleCallPhase.INCOMING -> {
+                    if (state.recordingRequested) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Checkbox(
+                                checked = incomingRecordingAllowed,
+                                enabled = canAllowIncomingRecording,
+                                onCheckedChange = { incomingRecordingAllowed = it }
+                            )
+                            Text(
+                                LocalizedText.CALL_RECORDING_ALLOW_THIS_CALL.resolve(language),
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                        if (!canAllowIncomingRecording) {
+                            Text(
+                                LocalizedText.CALL_RECORDING_CONTACT_DISABLED.resolve(language),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                textAlign = TextAlign.Center
+                            )
+                        }
                     }
-                    Button(onClick = onAnswer) {
-                        Text(LocalizedText.ANSWER.resolve(language))
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        OutlinedButton(onClick = onDecline) {
+                            Text(LocalizedText.DECLINE.resolve(language))
+                        }
+                        Button(onClick = {
+                            onAnswer(incomingRecordingAllowed && canAllowIncomingRecording)
+                        }) {
+                            Text(LocalizedText.ANSWER.resolve(language))
+                        }
                     }
                 }
                 PeopleCallPhase.STARTING, PeopleCallPhase.RINGING,
@@ -368,18 +574,126 @@ private fun PeopleCallScreen(
                         }
                     }
                     Spacer(Modifier.height(14.dp))
+                    if (state.phase == PeopleCallPhase.CONNECTED) {
+                        OutlinedButton(onClick = onToggleFullscreen) {
+                            Text(
+                                (if (immersiveCallScreen) {
+                                    LocalizedText.CALL_FULLSCREEN_EXIT
+                                } else {
+                                    LocalizedText.CALL_FULLSCREEN
+                                }).resolve(language)
+                            )
+                        }
+                        if (state.recordingActive && state.localIsCaller) {
+                            OutlinedButton(onClick = onStopRecording) {
+                                Text(LocalizedText.CALL_RECORDING_STOP.resolve(language))
+                            }
+                        }
+                    }
                     Button(onClick = onEnd) {
                         Text(LocalizedText.END_CALL.resolve(language))
                     }
                 }
                 PeopleCallPhase.FINISHED, PeopleCallPhase.FAILED -> {
-                    Button(onClick = onDone) {
+                    if (state.recordingFinalizing) {
+                        CircularProgressIndicator()
+                    }
+                    if (state.recordingPath.isNotBlank()) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = onShareRecording) {
+                                Text(LocalizedText.CALL_RECORDING_SHARE.resolve(language))
+                            }
+                            TextButton(onClick = { showDeleteRecordingConfirmation = true }) {
+                                Text(LocalizedText.CALL_RECORDING_DELETE.resolve(language))
+                            }
+                        }
+                    }
+                    Button(enabled = !state.recordingFinalizing, onClick = onDone) {
                         Text(LocalizedText.DONE.resolve(language))
                     }
                 }
                 PeopleCallPhase.LOADING -> Unit
             }
         }
+    }
+    if (showOutgoingSetup) {
+        AlertDialog(
+            onDismissRequest = onCancelSetup,
+            title = { Text(LocalizedText.CALL_SETUP_TITLE.resolve(language)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = extendedCallSelected,
+                            onCheckedChange = { extendedCallSelected = it }
+                        )
+                        Text(
+                            LocalizedText.CALL_DURATION_EXTENDED.resolve(language),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = recordingSelected,
+                            enabled = canRecordThisCall && !callSetupLoading,
+                            onCheckedChange = { recordingSelected = it }
+                        )
+                        Text(
+                            LocalizedText.CALL_RECORDING_PREMIUM.resolve(language),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (!canRecordThisCall) {
+                        Text(
+                            LocalizedText.CALL_RECORDING_NOT_AVAILABLE.resolve(language),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (callSetupLoading) {
+                        CircularProgressIndicator(Modifier.size(24.dp))
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !callSetupLoading,
+                    onClick = {
+                        onStartOutgoing(
+                            extendedCallSelected,
+                            recordingSelected && canRecordThisCall
+                        )
+                    }
+                ) {
+                    Text(LocalizedText.CALL_START_BUTTON.resolve(language))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onCancelSetup) {
+                    Text(LocalizedText.CANCEL.resolve(language))
+                }
+            }
+        )
+    }
+    if (showDeleteRecordingConfirmation) {
+        AlertDialog(
+            onDismissRequest = { showDeleteRecordingConfirmation = false },
+            title = { Text(LocalizedText.CALL_RECORDING_DELETE.resolve(language)) },
+            text = { Text(LocalizedText.CALL_RECORDING_DELETE_CONFIRM.resolve(language)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    onDeleteRecording()
+                    showDeleteRecordingConfirmation = false
+                }) {
+                    Text(LocalizedText.CALL_RECORDING_DELETE.resolve(language))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteRecordingConfirmation = false }) {
+                    Text(LocalizedText.CANCEL.resolve(language))
+                }
+            }
+        )
     }
 }
 

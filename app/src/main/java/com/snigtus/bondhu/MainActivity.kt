@@ -1497,8 +1497,8 @@ fun DostApp(
             selectedTab = mainNavigationSelectedTab(selectedMainTab, exploreEnabled),
             exploreEnabled = exploreEnabled,
             onSelectTab = { if (exploreEnabled || it != MainTab.DISCOVER) selectedMainTab = it }
-        ) {
-            when (selectedMainTab) {
+        ) { tab ->
+            when (tab) {
                 MainTab.CHATS -> {
                 val circleDirectItems = remember(activeFirebaseUid, homeCircleDirectChats, homeCircleContacts) {
                     buildCircleHomeDirectItems(activeFirebaseUid, homeCircleDirectChats, homeCircleContacts)
