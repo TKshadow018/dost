@@ -45,6 +45,7 @@ import com.snigtus.dost.ui.messaging.MessageComposerView
 import com.snigtus.dost.ui.messaging.messagingThemeTokens
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 
 private const val TEEN_LONG_SESSION_REMINDER_MILLIS = 60 * 60 * 1_000L
 private const val CHAT_MESSAGE_PAGE_SIZE = 50

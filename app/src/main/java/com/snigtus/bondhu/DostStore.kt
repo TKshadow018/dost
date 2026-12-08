@@ -1150,7 +1150,7 @@ class DostStore(context: Context, requestedProfileNamespace: String? = null) {
     }
 
     private fun peopleCallRecordingConsentKey(peerUid: String): String =
-        "people_call_recording_consent_${sha256(peerUid)}"
+        "people_call_recording_consent_${accountProfileNamespace(peerUid)}"
 
     private fun peopleOutboxConversationDirectory(conversationId: String, create: Boolean): File? {
         require(conversationId.isNotBlank()) { "A conversation ID is required for the message outbox." }

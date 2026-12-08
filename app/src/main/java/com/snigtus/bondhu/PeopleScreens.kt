@@ -857,7 +857,7 @@ internal fun PeopleScreen(
                             reportProfile = it
                         },
                         onSelect = { person ->
-                            val addContact = {
+                            val addContact: () -> Unit = {
                                 busy = true
                                 fatalError = ""
                                 scope.launch {
@@ -1144,7 +1144,7 @@ internal fun PeopleScreen(
                                 enabled = !busy,
                                 canAccept = isPublic,
                                 onAccept = {
-                                    val acceptContact = {
+                                    val acceptContact: () -> Unit = {
                                         busy = true
                                         fatalError = ""
                                         scope.launch {
